@@ -122,7 +122,7 @@
             for (Py_ssize_t i = 0; i < nlen; ++i){
                 PyObject *item = PyList_GetItem(nlist,i);
                 if (PyUnicode_Check(item))    
-                    p_obj.n.push_back(PyUnicode_AsUTF8(item));
+                    p_obj.n.push_back(PyUnicode_AsUTF8AndSize(item, nullptr));
             }
         }
     

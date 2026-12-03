@@ -40,7 +40,8 @@ vector<vector<float>> find_length_sc(string jtree, string tree_string, vector<pl
 	map<string, float> p_l_ratio_sum;
 	
 	size_t ol_threads = min(num_threads,placements.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for
 	for (size_t idx = 0; idx < placements.size(); idx++){
@@ -72,7 +73,8 @@ vector<vector<float>> find_length_sc(string jtree, string tree_string, vector<pl
 	}
 	
 	ol_threads = min(num_threads,genomes.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for
 	for(size_t g_idx = 0; g_idx < genomes.size(); g_idx++){
@@ -147,7 +149,8 @@ vector<vector<float>> find_length_pc(string jtree, string tree_string, vector<pl
 	tree = compact_tree(tree_string,false,true,true,0);
 	unordered_map<string, CT_NODE_T> lbl_to_node = label_to_node(tree);
 	size_t ol_threads = min(num_threads,placements.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for
 	for (size_t idx = 0; idx < placements.size(); idx++){
@@ -259,7 +262,8 @@ void placement_error(string jtree, string tree_string, vector<placement_obj>& pl
 		outFile << "name\treference\tbranch length error\n";
 	}
 	size_t ol_threads = min(num_threads,placements.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for shared(lbl_to_node, plac_to_ref)
 	for (size_t idx = 0; idx < placements.size(); idx++){
@@ -356,7 +360,8 @@ map<string, float> placement_stat_subgenome(string jtree, string tree_string, ve
 	map<string,float> subgenome_pval;
 	map<string, float> subgenome_copy;
 	size_t ol_threads = min(num_threads,placements.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for
 	for (size_t idx = 0; idx < placements.size(); idx++){
@@ -417,18 +422,23 @@ vector<float> get_random_placements_uncertainty (string tree_string, size_t tria
 	vector<string> tree_labels = tree.get_labels();
 	vector<float> uncertainties(trials);
 	uncertainties.reserve(trials);
-	mt19937 sample_seed(48);
-	CT_NODE_T ref_placement;
     omp_set_num_threads(num_threads);
-	#pragma omp parallel for shared(sample_seed)
+	#pragma omp parallel for shared(tree_labels, lbl_to_node) schedule(dynamic)
 	for (size_t i = 0; i < trials; i++){
-		vector<string> placements;
-		vector<float> ref_distances;	
-		sample(tree_labels.begin(), tree_labels.end(), back_inserter(placements), random_placements, sample_seed);
-		ref_placement = lbl_to_node[placements[rand()%random_placements]];
-		for (size_t j = 0; j < random_placements; j++){
-			ref_distances.push_back(abs(tree.calc_dist(ref_placement,lbl_to_node[placements[j]])));
-		}
+		CT_NODE_T ref_placement;
+		vector<float> ref_distances;
+	 	int seed = 48 ^ (i * 2654435761U);
+        mt19937 sample_seed(seed);
+        std::vector<size_t> indices(tree_labels.size());
+        std::iota(indices.begin(), indices.end(), 0);
+        std::shuffle(indices.begin(), indices.end(), sample_seed);
+
+        //sample(tree_labels.begin(), tree_labels.end(), back_inserter(placements), random_placements, sample_seed);
+        ref_placement = lbl_to_node[tree_labels[indices[0]]];
+        for (size_t j = 0; j < random_placements; j++){
+            ref_distances.push_back(abs(tree.calc_dist(ref_placement,lbl_to_node[tree_labels[indices[j]]])));
+        }
+		#pragma omp critical
 		uncertainties[i] = accumulate(ref_distances.begin(), ref_distances.end(),0.0)/random_placements;
 	}
 	sort(uncertainties.begin(), uncertainties.end());
@@ -457,7 +467,8 @@ map<string,float> get_raw_uncertainty(string jtree, string tree_string, vector<p
 	unordered_map<string, CT_NODE_T> lbl_to_nd = label_to_node(tree);
 	vector<pair<string,float>> uncertainty_scores(placements.size());
 	size_t ol_threads = min(num_threads,placements.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for schedule(dynamic) shared(lbl_to_nd)
 	for (size_t idx = 0; idx < placements.size(); idx++){
@@ -548,7 +559,8 @@ map<string,float> get_uncertainty_pvalue(string jtree, string tree_string, vecto
 	outFile << "name\tuncertainty raw score\tuncertainty normalized\tuncertainty p-value\n";
 	setprecision(6);
 	size_t ol_threads = min(num_threads,placements.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for schedule(dynamic) shared(uncertainties)
 	for(size_t it_idx = 0; it_idx < placements.size(); it_idx++){
@@ -606,7 +618,8 @@ vector<string> get_placement_consensus (string jtree, string tree_string, vector
 		}
 	}
 	
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	size_t ol_threads = min(num_threads,placements.size());
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for shared(tree,lbl_to_nd)
@@ -907,7 +920,8 @@ vector<vector<string>> get_subgenome_consensus(string jtree, string tree_string,
 	vector<string> genomes;
 	for(auto &pair : lbl_to_l_ratio) genomes.push_back(pair.first);
 	ol_threads = min(num_threads,genomes.size());
-	omp_set_nested(1);
+	//omp_set_nested(1);
+	omp_set_max_active_levels(2);
 	omp_set_num_threads(ol_threads);
 	#pragma omp parallel for schedule(dynamic) shared(lbl_to_l_ratio, lbl_to_nd)
 	for(size_t g_idx = 0; g_idx < genomes.size(); g_idx++){
