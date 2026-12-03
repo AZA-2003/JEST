@@ -6,8 +6,8 @@ import gzip
 import json
 import re
 import argparse
-import numpy as np
-from scipy import stats
+#import numpy as np
+#from scipy import stats
 
 NO_FIELDS = "WARNING: No fields descriptor found in jplace, now resorting to default jplace format"
 ERROR_FILTER = "ERROR: Filter percentile (alpha) must be between 0 and 1 (set filter_queries to False if you want no filter)!"
