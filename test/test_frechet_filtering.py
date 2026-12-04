@@ -219,3 +219,76 @@ def test_post_distance_uses_full_distribution_not_only_query_center():
     assert out["placements"][0]["p"][0][3] == 5
     assert [s["mean_distance"] for s in report["post_scores"]] == [0, 5]
     assert report["post_filtered_queries"] == ["q1"]
+
+
+@pytest.mark.parametrize("method", ["frechet", "exponential_mode"])
+def test_pre_null_output_and_cross_method_reuse(tmp_path, monkeypatch, method):
+    doc = document([[(0, 1)], [(10, 1)], [(0, 1), (10, 1)]])
+    path = tmp_path / "input.jplace"
+    path.write_text(json.dumps(doc))
+    options = dict(pre_filter=True, trials=128, return_diagnostics=True)
+    original = subgenome_consensus(str(path), True, dest_path=str(tmp_path), method=method, **options)
+    cache_path = tmp_path / "input_preconsensus_null.json"
+    cache = json.loads(cache_path.read_text())
+    assert len(cache["scores"]) == 128
+    assert cache == original["filtering"]["pre_null_distribution"]
+
+    def no_sampling(*args):
+        raise AssertionError("Cached pre-filtering must not generate random points")
+    monkeypatch.setattr(TreeConsensusIndex, "random_points", no_sampling)
+    other_method = "frechet" if method == "exponential_mode" else "exponential_mode"
+    reused = subgenome_consensus(str(path), False, method=other_method,
+                                random_dist_path=str(cache_path), **options)
+    assert reused["filtering"]["pre_scores"] == original["filtering"]["pre_scores"]
+    assert reused["remaining_placements"] == original["remaining_placements"]
+    assert reused["filtering"]["pre_null_distribution"] == cache
+
+
+@pytest.mark.parametrize("change", ["tree", "trials", "random_placements", "random_seed",
+                                    "version", "statistic", "short", "negative", "nan", "legacy"])
+def test_pre_null_cache_validation(tmp_path, change):
+    doc = document([[(0, 1)]])
+    cache = filtered(doc, pre_filter=True)[-1]["pre_null_distribution"]
+    options = {}
+    if change == "tree":
+        doc["tree"] = "(tip:11{9});"
+    elif change in ("trials", "random_placements", "random_seed"):
+        options[change] = cache[change] + 1
+    elif change in ("version", "statistic"):
+        cache[change] = "unsupported"
+    elif change == "short":
+        cache["scores"].pop()
+    elif change == "negative":
+        cache["scores"][0] = -1
+    elif change == "nan":
+        cache["scores"][0] = float("nan")
+    elif change == "legacy":
+        cache = [1, 2, 3]
+    path = tmp_path / "null.json"
+    path.write_text(json.dumps(cache))
+    with pytest.raises(ValueError):
+        filtered(doc, pre_filter=True, random_dist_path=str(path), **options)
+
+
+def test_cached_pre_null_with_post_filter(tmp_path):
+    doc = document([[(0, 1)], [(0, 1)], [(10, 1)], [(0, 1), (10, 1)]])
+    original = filtered(doc, pre_filter=True, post_filter=True)
+    path = tmp_path / "null.json"
+    path.write_text(json.dumps(original[-1]["pre_null_distribution"]))
+    reused = filtered(doc, pre_filter=True, post_filter=True, random_dist_path=str(path))
+    assert reused == original
+
+
+def test_pre_null_cli_round_trip(tmp_path):
+    path = tmp_path / "input.jplace"
+    path.write_text(json.dumps(document([[(0, 1)], [(10, 1)]])))
+    args = ["subgenome-consensus", "-i", str(path), "-w", "--pre-filter",
+            "--trials", "32", "-o", str(tmp_path)]
+    runner = CliRunner()
+    generated = runner.invoke(app, args + ["--method", "frechet"])
+    assert generated.exit_code == 0, generated.output
+    cache = tmp_path / "input_preconsensus_null.json"
+    before = cache.read_text()
+    reused = runner.invoke(app, args + ["-r", str(cache)])
+    assert reused.exit_code == 0, reused.output
+    assert cache.read_text() == before

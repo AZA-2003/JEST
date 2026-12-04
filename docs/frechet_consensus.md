@@ -146,9 +146,33 @@ retain their prior behavior when explicitly selected. Pre-filtering also works
 with `method="exponential_mode"` as independent Fréchet-based preprocessing;
 post-filtering requires `method="frechet"`.
 
-Legacy `random_dist_path` files contain scores calibrated for a different
-reference statistic. They are explicitly rejected when Fréchet filtering is
-enabled; omit that argument to generate the new stage-specific nulls.
+Pre-filtering writes `<input>_preconsensus_null.json` when `write_file` or
+`get_error` is enabled. This versioned file contains the sorted null scores,
+reference-tree SHA-256, statistic/sampling identifiers, and sampling settings.
+The same payload is available as `filtering.pre_null_distribution` in Python
+diagnostics and consensus metadata.
+
+Reuse it with `random_dist_path="..._preconsensus_null.json"` in Python or
+`--random-dist-path ..._preconsensus_null.json` (`-r`) on the CLI, with
+`--pre-filter` enabled. Both Fréchet and exponential mode accept the same cache;
+it is independent of query data, grouping, cutoff, and `kernel_alpha`.
+The exact jplace tree string and `trials`, `random_placements`, and `random_seed`
+must match. Equivalent trees serialized differently conservatively require
+regeneration. Missing, malformed, or incompatible caches raise an error.
+Legacy text-score files remain incompatible.
+
+For example (the second run can use different placements on the same tree):
+
+```bash
+JEST subgenome-consensus -i first.jplace -w --pre-filter -o results
+JEST subgenome-consensus -i second.jplace -w --pre-filter \
+  -r results/first_preconsensus_null.json -o results
+```
+
+Without a cache, the pre-filter null is generated as before. A cache skips
+random sampling and random-center fitting for the pre-filter. If Fréchet
+post-filtering is also enabled, its group-specific nulls are still generated
+separately; this file does not cache post-filter nulls.
 
 When `write_file` or `get_error` is enabled, each enabled stage writes
 `<input>_preconsensus_filter.tsv` or `<input>_postconsensus_filter.tsv`. These

@@ -219,7 +219,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
                         trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 1000,
                         num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
-                        random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "path to a txt file representing the null distribution.", show_default = False)] = "", 
+                        random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "Saved pre-filter null JSON for indexed methods (requires --pre-filter); legacy uses a text score file.", show_default = False)] = "",
                         get_error: Annotated[bool, typer.Option("-e","--get-error", help = "whether to measure weighted distance of consensus to its constituents.", show_default = True)] = False,
                         edge_error: Annotated[bool, typer.Option("-ed", "--edge-error", help = "whether to measure error in terms of number of edges or branch lengths.", show_default = True)] = False,
                         genome_map: Annotated[str, typer.Option("-g", "--genome-map", help = "regex pattern or file that maps subgenomes to genomes.\n Passing nothing assumes that all subgenomes belong to the same genome.", show_default = True)]= "",

@@ -47,8 +47,6 @@ def _validate_filtering_method(method, post_filter, post_alpha, random_dist_path
     if method == "exponential_mode":
         if post_filter or post_alpha is not None:
             raise ValueError("Post-filtering is not yet calibrated for exponential_mode; use only pre_filter=True for independent Frechet-based preprocessing")
-        if random_dist_path:
-            raise ValueError("Legacy random_dist_path scores are not calibrated for Frechet-based preprocessing; omit it to generate a matching null distribution")
 
 
 def _edge_id(value):

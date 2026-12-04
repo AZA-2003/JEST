@@ -8,6 +8,7 @@ in that reference distribution; they are not upper-tail significance p-values.
 from bisect import bisect_left
 from copy import deepcopy
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -63,13 +64,44 @@ def _score(name, group, raw, null, alpha, reference):
             "reference_distal_length": reference["distal_length"]}
 
 
+def _pre_null_metadata(document, trials, random_placements, random_seed):
+    # Exact serialization is deliberately conservative: equivalent rewritten
+    # trees must regenerate, rather than risk accepting different geometry.
+    return {"format": "jest_preconsensus_null", "version": 1,
+            "tree_sha256": hashlib.sha256(document["tree"].encode("utf-8")).hexdigest(),
+            "statistic": "mean_distance_to_own_frechet_center",
+            "sampling": "uniform_branch_length_equal_weights_including_root_stem",
+            "trials": trials, "random_placements": random_placements,
+            "random_seed": random_seed}
+
+
+def _load_pre_null(path, expected):
+    try:
+        with open(path) as stream:
+            cached = json.load(stream)
+    except (OSError, ValueError) as exc:
+        raise ValueError("Cannot load pre-filter null JSON; legacy scores are not calibrated for this filtering") from exc
+    if not isinstance(cached, dict):
+        raise ValueError("Legacy scores are not calibrated for this filtering; expected a pre-filter null JSON object")
+    for key, value in expected.items():
+        if type(cached.get(key)) is not type(value) or cached[key] != value:
+            raise ValueError(f"Pre-filter null cache mismatch: {key}; regenerate with matching tree and sampling settings")
+    scores = cached.get("scores")
+    if not isinstance(scores, list) or len(scores) != expected["trials"]:
+        raise ValueError("Pre-filter null cache must contain one score per trial")
+    scores = [_finite_number(score, "Pre-filter null score") for score in scores]
+    if any(score < 0 for score in scores):
+        raise ValueError("Pre-filter null scores must be nonnegative")
+    return sorted(scores)
+
+
 def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_filter,
                        pre_alpha, post_alpha, trials, random_placements, random_seed,
                        random_dist_path="", method="frechet", kernel_alpha=None):
     kernel_alpha = _validate_method(method, kernel_alpha)
     _validate_filtering_method(method, post_filter, post_alpha if post_filter else None, random_dist_path)
-    if random_dist_path:
-        raise ValueError("Legacy random_dist_path scores are not calibrated for Frechet filtering; omit it to generate stage-specific null distributions")
+    if random_dist_path and not pre_filter:
+        raise ValueError("random_dist_path requires pre_filter=True; post-filter nulls are generated separately")
     _positive_integer(trials, "trials")
     _positive_integer(random_placements, "random_placements")
     if pre_filter and random_placements < 2:
@@ -85,19 +117,24 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     names = [name for row in names_by_record for name in row]
     mapping = _resolve_query_groups(names, genome_map)
     original_groups = list(dict.fromkeys(mapping[name] for name in names))
-    # Sample once outside workers, then reuse these points for both calibrations.
-    samples = index.random_points(trials * random_placements, random_seed)
-    null_edges = [p.edge_num for p in samples]
-    null_distal = [p.distal_length for p in samples]
-    null_weights = [1 / random_placements] * len(null_edges)
-    null_offsets = list(range(0, len(null_edges) + 1, random_placements))
-    null_buffers = (null_edges, null_distal, null_weights, null_offsets)
+    pre_null_metadata = _pre_null_metadata(document, trials, random_placements, random_seed) if pre_filter else None
+    pre_null = _load_pre_null(random_dist_path, pre_null_metadata) if random_dist_path else None
+    # Reuse cached pre scores without sampling or fitting random centers.
+    # Post-filtering still needs fresh point sets for its group-specific nulls.
+    if post_filter or (pre_filter and pre_null is None):
+        samples = index.random_points(trials * random_placements, random_seed)
+        null_edges = [p.edge_num for p in samples]
+        null_distal = [p.distal_length for p in samples]
+        null_weights = [1 / random_placements] * len(null_edges)
+        null_offsets = list(range(0, len(null_edges) + 1, random_placements))
+        null_buffers = (null_edges, null_distal, null_weights, null_offsets)
     pre_scores, post_scores = [], []
     retained = set(names)
     if pre_filter:
         _, query_diagnostics = _solve_prepared_consensus(document, prepared, grouped=False, num_threads=num_threads, method="frechet")
-        null_results = index.solve_batch(*null_buffers, [1] * trials, num_threads)
-        pre_null = sorted(r.mean_distance for r in null_results)
+        if pre_null is None:
+            null_results = index.solve_batch(*null_buffers, [1] * trials, num_threads)
+            pre_null = sorted(r.mean_distance for r in null_results)
         for i, row in enumerate(names_by_record):
             reference = query_diagnostics[i]
             for name in row:
@@ -155,6 +192,8 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         "post_filtered_queries": [s["query"] for s in post_scores if s["filtered"]],
         "omitted_groups": [g for g in original_groups if g not in groups],
     }
+    if pre_filter:
+        filtering["pre_null_distribution"] = {**pre_null_metadata, "scores": pre_null}
     result["metadata"][method]["filtering"] = filtering
     return result, diagnostics, remaining, before_consensus, filtering
 
@@ -163,6 +202,9 @@ def write_filter_outputs(document, filtering, before_consensus, remaining, *,
                          dest_path, prefix, write_file, get_error):
     if not (write_file or get_error):
         return
+    if filtering["pre_filter"]:
+        with open(Path(dest_path) / f"{prefix}_preconsensus_null.json", "w") as stream:
+            json.dump(filtering["pre_null_distribution"], stream, indent=2, allow_nan=False)
     for stage, records in [("pre", before_consensus), ("post", remaining)]:
         if not filtering[f"{stage}_filter"]:
             continue
