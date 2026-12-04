@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from .tree_consensus import (_prepare_consensus_input, _solve_prepared_consensus,
-                             _resolve_query_groups, _finite_number, _validate_method)
+                             _group_members, _resolve_query_groups, _finite_number, _validate_method)
 
 SCORE_FIELDS = ["query", "group", "mean_distance", "null_percentile", "alpha", "filtered",
                 "reference_edge_num", "reference_distal_length"]
@@ -197,7 +197,7 @@ def standalone_uncertainty(document, alpha, trials, random_placements, seed, num
 
 def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_filter,
                        pre_alpha, post_alpha, trials, random_placements, random_seed,
-                       random_dist_path="", method="exponential_mode", kernel_alpha=None, post_null_path=""):
+                       random_dist_path="", method="exponential_mode", kernel_alpha=None, post_null_path="", multi_copy=False):
     kernel_alpha = _validate_method(method, kernel_alpha)
     if post_null_path and not post_filter:
         raise ValueError("post_null_path requires post_filter=True")
@@ -211,7 +211,8 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     prepared = _prepare_consensus_input(document, num_threads)
     index, distributions, names_by_record = prepared
     names = [name for row in names_by_record for name in row]
-    mapping = _resolve_query_groups(names, genome_map)
+    markers = {}
+    mapping = _resolve_query_groups(names, genome_map, markers if multi_copy else None)
     original_groups = list(dict.fromkeys(mapping[name] for name in names))
     pre_null_metadata = _pre_null_metadata(document, trials, random_placements, random_seed) if pre_filter else None
     pre_null = _load_null(random_dist_path, pre_null_metadata) if random_dist_path else None
@@ -227,13 +228,9 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         pre_scores, pre_null = _query_uncertainty(prepared, mapping, pre_alpha, pre_null, null_buffers if pre_null is None else None, trials, num_threads)
         retained.difference_update(row["query"] for row in pre_scores if row["filtered"])
     before_consensus = _select_records(document["placements"], retained)
-    groups = {}
-    for i, row in enumerate(names_by_record):
-        for name in row:
-            if name in retained:
-                groups.setdefault(mapping[name], []).append(i)
+    groups = _group_members(names_by_record, mapping, markers, retained)
     result, diagnostics = _solve_prepared_consensus(document, prepared, grouped=True,
-                                              num_threads=num_threads, groups=groups,
+                                              num_threads=num_threads, groups=groups, multi_copy=multi_copy,
                                               method=method, kernel_alpha=kernel_alpha)
     if post_filter and groups:
         references = {d["group"]: d for d in diagnostics}

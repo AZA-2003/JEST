@@ -72,8 +72,14 @@ allowed; conflicting assignments are rejected. A regex must match the whole
 name and capture the genome in group 1 and subgenome in group 2. Groups are
 returned in first-seen order. With no mapping, all queries form one group.
 
-`multi_copy=True` and feature columns in mapping files are rejected because
-they conflict with equal-query weighting. `edge_error=True` reports `mean_edge_distance` along the consensus-to-placement
+With `multi_copy=True` (CLI `--multi-copy`), each represented marker gets
+equal total weight in its genome. Its copies that pass pre-filtering split
+that weight equally, and each copy distributes its share over its placements.
+Use a TSV with header `query<TAB>genome<TAB>marker`, or a full-match regex
+whose first two captures identify the genome and marker. Distinct query names
+identify copies; jplace abundance is ignored. Numeric feature weights require
+legacy mode. Diagnostics report the copy and marker counts used for fitting.
+`edge_error=True` reports `mean_edge_distance` along the consensus-to-placement
 path, counting full edges as one and partial edges by their traversed fraction.
 A placement on a zero-length edge uses its child endpoint in unit-edge geometry.
 

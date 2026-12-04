@@ -61,8 +61,7 @@ are written to `<input>_<placement|subgenome>_exponential_mode.tsv`.
 
 Name handling, `n`/`nm` multiplicities, file/regex grouping, row validation,
 original integer edge IDs, zero-length components, and positive root stems all
-follow the [shared consensus conventions](frechet_consensus.md). `multi_copy`
-and feature-weighted mappings remain unsupported.
+follow the [shared consensus conventions](frechet_consensus.md). Grouped multi-copy runs use the same marker and copy weights as Fréchet consensus.
 
 ## Optional independent pre-filtering
 

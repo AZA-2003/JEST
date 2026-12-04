@@ -80,3 +80,21 @@ Use `random-placement-uncertainty --method legacy` with a Newick tree to
 generate the text score file for legacy commands.
 
 See the [changelog](CHANGELOG.md) for version history and changes to defaults.
+
+For a genome with repeated marker genes, use `subgenome-consensus --multi-copy
+--genome-map markers.tsv`. Supply a tab-separated header and one row per query:
+
+```tsv
+query	genome	marker
+seq1	MAG17	rpoB
+seq2	MAG17	rpoB
+seq3	MAG17	recA
+```
+
+Each distinct jplace query name identifies one copy. Use its exact name in the
+`query` column and repeat the same `genome` and `marker` values for sibling copies.
+Copy numbers and abundance counts are unnecessary. Alternatively, supply a
+full-match regex whose first two capture groups identify genome and marker.
+
+If all three copies pass the pre-filter, their consensus weights are 1/4,
+1/4, and 1/2. Both indexed methods use every retained copy’s placement distribution.

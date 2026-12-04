@@ -370,3 +370,31 @@ def test_merge_legacy_cutoff_aliases_and_record_order(tmp_path, monkeypatch):
                                    "--method", "legacy", "--filter", "--alpha-pre", ".2", "--alpha-post", ".5"])
     assert run.exit_code == 0, run.exception
     assert json.loads((tmp_path / "legacy_postconsensus_filtered_0.5.jplace").read_text())["placements"] == doc["placements"][1:]
+
+
+@pytest.mark.parametrize("method", ["frechet", "exponential_mode"])
+def test_multicopy_uses_retained_names_and_full_distributions(tmp_path, method):
+    names = ["G_A_1", "G_A_2", "G_A_bad", "G_B_1", "H_A_1"]
+    doc = document([[(0, 1)], [(8, 1)], [(0, 1), (10, 1)], [(10, 1)], [(0, 1)]], names)
+    doc["fields"].append("pendant_length")
+    for rec in doc["placements"]:
+        for row in rec["p"]:
+            row.append(row[2])
+    path = tmp_path / "copies.jplace"
+    path.write_text(json.dumps(doc))
+    table = tmp_path / "mapping.tsv"
+    table.write_text("query\tgenome\tmarker\n" + "".join(f"{n}\t{n[0]}\t{n[2]}\n" for n in names))
+    args = dict(method=method, multi_copy=True, return_diagnostics=True, trials=128,
+                post_filter=True, edge_error=True, dest_path=str(tmp_path))
+    result = subgenome_consensus(str(path), True, genome_map=str(table), **args)
+    assert result == subgenome_consensus(str(path), False, genome_map=r"(.)_(.)_.*", **args)
+    assert result["filtering"]["pre_filtered_queries"] == ["G_A_bad"]
+    g,h = result["diagnostics"]
+    assert (g["copy_count"],g["marker_count"],h["copy_count"],h["marker_count"]) == (3,2,1,1)
+    # G's retained point masses at 0, 8, 10 are 1/4, 1/4, 1/2.
+    x = g["distal_length"]
+    assert x == pytest.approx(7 if method == "frechet" else 10)
+    mean = .25*abs(x) + .25*abs(x-8) + .5*abs(x-10)
+    assert g["mean_distance"] == pytest.approx(mean)
+    assert g["mean_edge_distance"] == pytest.approx(mean/10)
+    assert result["placements"][0]["p"][0][4] == pytest.approx(7)

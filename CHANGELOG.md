@@ -2,6 +2,10 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.6
+
+- Added marker-balanced multi-copy weighting to exponential and Fréchet consensus. Copies of the same marker in a genome split its vote after pre-filtering.
+
 ## 0.4.5
 
 - Integrated the v0.3.3 legacy filtering fixes, including matching retained placements by query name. Grouped consensus accepts `--alpha-pre` and `--alpha-post` as aliases for `--pre-alpha` and `--post-alpha`.
