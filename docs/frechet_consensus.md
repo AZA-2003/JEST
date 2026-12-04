@@ -107,7 +107,7 @@ JEST subgenome-consensus -i input.jplace -w -o results --method frechet \
    total weight. This does not replace retained distributions with their centers.
 2. **Post-consensus distance:** compute each retained query's normalized
    placement-weighted mean distance to its group's exact consensus attachment.
-   Calibrate against random trials measured from that **same fixed group point**.
+   Calibrate using the pooled centered null described below.
    Flag distant names and exclude them from the returned retained-query list.
    The already-computed consensus is **not refitted**. Its `query_count`, position,
    pendant convention, and objective describe the pre-filtered input population.
@@ -122,7 +122,7 @@ This is a configurable reference population, not a null conditioned on each
 query's particular row count or weight profile. Sampling occurs once before
 parallel work. The two stages reuse the sampled attachments but compute
 **different score distributions**: pre-filter trials fit their own centers,
-whereas each post-filter group uses its fixed consensus as reference. The seed
+whereas post-filter trials share random reference positions in blocks of 100. The seed
 makes repeated runs deterministic with the same build, regardless of thread
 count. A zero-length tree has a degenerate zero-score null and retains zero-score
 queries. Pre-filtering requires at least two random placements; trials and
@@ -140,11 +140,11 @@ must lie in [0, 1]; percentile resolution is 1 / trials. `pre_alpha` and
 
 `--no-pre-filter` and `--no-post-filter` disable their respective stages.
 The existing `filter_queries=True` / `--filter` is an alias for enabling the
-Fréchet post-filter only; it does not implicitly enable the pre-filter. With
+post-filter only; it does not implicitly enable the pre-filter. With
 both stages disabled, no null generation or filtering runs. Legacy-method calls
 retain their prior behavior when explicitly selected. Pre-filtering also works
 with `method="exponential_mode"` as independent Fréchet-based preprocessing;
-post-filtering requires `method="frechet"`.
+post-filtering uses the selected method’s group consensus.
 
 Pre-filtering writes `<input>_preconsensus_null.json` when `write_file` or
 `get_error` is enabled. This versioned file contains the sorted null scores,
@@ -169,10 +169,18 @@ JEST subgenome-consensus -i second.jplace -w --pre-filter \
   -r results/first_preconsensus_null.json -o results
 ```
 
-Without a cache, the pre-filter null is generated as before. A cache skips
-random sampling and random-center fitting for the pre-filter. If Fréchet
-post-filtering is also enabled, its group-specific nulls are still generated
-separately; this file does not cache post-filter nulls.
+Post-filtering uses 10,000 trials by default. Each block of 100 trials shares
+one branch-length-uniform reference r (the last block can be shorter). For
+each trial, subtract m(r) from its mean distance to r before pooling. Here
+m(r) is mean distance to 128 fixed branch-length-uniform pilot points.
+At a group consensus c, rank the observed score minus m(c) against the
+sorted pooled residuals, using the same pilot points. This approximates
+the local null by adjusting its location. With file or diagnostic output,
+the residuals are saved as `<input>_postconsensus_null.json`. Reuse with
+`--post-filter --post-null-path FILE` (Python: `post_null_path`).
+Both methods accept the same cache with matching tree and sampling settings.
+To reuse a pre-filter cache generated with the old 1,000-trial default,
+pass `--trials 1000`.
 
 When `write_file` or `get_error` is enabled, each enabled stage writes
 `<input>_preconsensus_filter.tsv` or `<input>_postconsensus_filter.tsv`. These
@@ -195,9 +203,8 @@ and TSV headers rather than a fabricated attachment.
 
 All phases reuse one immutable tree index. Null generation uses O(trials ×
 random_placements) buffers. Pre-filtering adds per-query Fréchet solves plus
-trial Fréchet solves; post-filtering adds O(k) observed distance evaluation and
-O(trials × random_placements) distance evaluation per retained group. Only one
-group's post-filter null-score array is resident at a time.
+trial Fréchet solves. Post-filtering computes pooled trial scores once and
+evaluates 128 pilot distances per retained genome plus the observed distances.
 
 ## Coordinates, validation, and output
 
@@ -330,8 +337,7 @@ worker times, and RSS, are in [frechet_benchmark.jsonl](frechet_benchmark.jsonl)
 The benchmark script can reproduce these measurements on other machines.
 
 An alternative `method="exponential_mode"` maximizes expected exponential
-proximity using the same index, grouping, and serialization. It uses `kernel_alpha=1.0` by default and supports Fréchet-based pre-filtering, but rejects
-post-filtering combinations. See
+proximity using the same index, grouping, and serialization. It uses `kernel_alpha=1.0` by default and supports both filtering stages. See
 [exponential-mode documentation](exponential_mode.md) for its objective,
 deterministic tie policy, API, and diagnostics.
 

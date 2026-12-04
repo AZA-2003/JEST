@@ -99,16 +99,16 @@ are available. Under `metadata.exponential_mode.filtering`, `consensus_method`
 is `exponential_mode` and `pre_filter_method` is `frechet`. This distinguishes
 the preprocessing basis from the final consensus objective.
 
-Post-filtering (`post_filter`, its `filter_queries` alias, or `post_alpha`) is
-still unsupported for exponential mode: scores around its group center would
-need matching null calibration. Pre-filtering saves
+Enable post-filtering with `--post-filter`. Each query is scored against its
+genome’s exponential consensus using the shared centered null described in
+[the filtering guide](frechet_consensus.md). Pre-filtering saves
 `<input>_preconsensus_null.json` when `write_file` or `get_error` is enabled.
 Reuse it with `--pre-filter -r <input>_preconsensus_null.json` (Python:
 `pre_filter=True, random_dist_path=...`). Caches are interchangeable between
 Fréchet and exponential mode, provided the exact tree string and sampling
 settings (`trials`, `random_placements`, `random_seed`) match. Legacy text-score
 files remain rejected. See [cache details](frechet_consensus.md).
-Fréchet post-filtering remains available with explicit `method="frechet"`.
+
 
 ## Default-method migration
 

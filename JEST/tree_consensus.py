@@ -43,12 +43,6 @@ def _validate_method(method, kernel_alpha):
     return kernel_alpha
 
 
-def _validate_filtering_method(method, post_filter, post_alpha, random_dist_path):
-    if method == "exponential_mode":
-        if post_filter or post_alpha is not None:
-            raise ValueError("Post-filtering is not yet calibrated for exponential_mode; use only pre_filter=True for independent Frechet-based preprocessing")
-
-
 def _edge_id(value):
     # Accept exact integral JSON numbers, but never round a fractional ID.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -273,14 +267,15 @@ def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num
 def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         edge_error, genome_map="", multi_copy=False, filter_queries=False,
         return_diagnostics=False, pre_filter=False, post_filter=False,
-        pre_alpha=None, post_alpha=None, alpha=0.05, trials=1000,
-        random_placements=10, random_seed=48, random_dist_path="", method="exponential_mode", kernel_alpha=None):
+        pre_alpha=None, post_alpha=None, alpha=0.05, trials=10000,
+        random_placements=10, random_seed=48, random_dist_path="", post_null_path="", method="exponential_mode", kernel_alpha=None):
 
     kernel_alpha = _validate_method(method, kernel_alpha)
     if multi_copy:
         raise ValueError("multi_copy conflicts with equal-query consensus weighting")
     post_filter = post_filter or filter_queries
-    _validate_filtering_method(method, post_filter, post_alpha, random_dist_path)
+    if post_null_path and not post_filter:
+        raise ValueError("post_null_path requires post_filter=True")
     if (pre_filter or post_filter) and not grouped:
         raise ValueError("Pre/post consensus filtering requires grouped consensus")
     if edge_error:
@@ -297,7 +292,7 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
             pre_alpha=alpha if pre_alpha is None else pre_alpha,
             post_alpha=alpha if post_alpha is None else post_alpha,
             trials=trials, random_placements=random_placements,
-            random_seed=random_seed, random_dist_path=random_dist_path,
+            random_seed=random_seed, random_dist_path=random_dist_path, post_null_path=post_null_path,
             method=method, kernel_alpha=kernel_alpha)
     else:
         result, diagnostics = consensus(document, grouped=grouped, genome_map=genome_map, num_threads=num_threads, method=method, kernel_alpha=kernel_alpha)

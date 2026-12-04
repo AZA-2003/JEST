@@ -135,9 +135,11 @@ def test_kernel_parameter_validation(alpha,tmp_path):
 
 def test_filter_rejection_and_batch_validation(tmp_path):
     doc=document([[(0,1)]]);path=tmp_path/'input.jplace';path.write_text(json.dumps(doc))
-    for options in [dict(post_filter=True),dict(filter_queries=True),dict(post_alpha=.2)]:
-        with pytest.raises(ValueError,match='not yet calibrated'):
-            subgenome_consensus(str(path),False,method='exponential_mode',kernel_alpha=1,**options)
+    for options in [dict(post_filter=True),dict(filter_queries=True)]:
+        run = subgenome_consensus(str(path),True,dest_path=str(tmp_path),return_diagnostics=True,trials=128,**options)
+        cache = tmp_path/'input_postconsensus_null.json'
+        loaded = subgenome_consensus(str(path),False,return_diagnostics=True,trials=128,post_null_path=str(cache),**options)
+        assert loaded == run
     index=TreeConsensusIndex(doc['tree'])
     assert len(index.exponential_mode_batch([],[],[],[0],[],1,4)) == 0
     for offsets,counts,threads in [([0,0],[1],1),([0,1],[0],1),([0,1],[1],0)]:
@@ -277,14 +279,8 @@ def test_frechet_prefilter_then_exponential_mode_reuses_index(tmp_path, monkeypa
     assert (tmp_path/'prefilter_preconsensus_filter.tsv').exists()
     assert (tmp_path/'prefilter_preconsensus_filtered.jplace').exists()
     assert not (tmp_path/'prefilter_postconsensus_filter.tsv').exists()
-    with pytest.raises(ValueError,match='not yet calibrated'):
-        subgenome_consensus(str(path),False,**options,post_filter=True)
     with pytest.raises(ValueError,match='not calibrated'):
         subgenome_consensus(str(path),False,**options,random_dist_path='old.txt')
-    with pytest.raises(ValueError,match='not yet calibrated'):
-        filtered_consensus(doc,genome_map='',num_threads=1,pre_filter=True,post_filter=True,
-                           pre_alpha=.5,post_alpha=.5,trials=128,random_placements=10,random_seed=48,
-                           method='exponential_mode',kernel_alpha=1)
 
 
 def test_default_exponential_api_cli_and_all_filtered(tmp_path):

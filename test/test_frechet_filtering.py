@@ -108,11 +108,16 @@ def test_seed_thread_reproducibility_and_stage_specific_calibration():
     samples = list(index.random_points(1280, 48))
     pre_null, post_null = [], []
     center = first[1][0]["distal_length"]
+    pilot = [p.distal_length for p in index.random_points(128, 49)]
+    refs = list(index.random_points(2, 50))
+    def correction(c):
+        return math.fsum(abs(p-c) for p in pilot) / 128
     for i in range(128):
         ds = [p.distal_length for p in samples[i*10:(i+1)*10]]
         own = math.fsum(ds) / 10
         pre_null.append(math.fsum(abs(d-own) for d in ds) / 10)
-        post_null.append(math.fsum(abs(d-center) for d in ds) / 10)
+        r = refs[i//100].distal_length
+        post_null.append(math.fsum(abs(d-r) for d in ds) / 10 - correction(r) + correction(center))
     for stage, null in [("pre", pre_null), ("post", post_null)]:
         for score in report[f"{stage}_scores"]:
             expected = sum(x < score["mean_distance"] for x in null) / len(null)
@@ -305,3 +310,21 @@ def test_standalone_uncertainty_matches_prefilter(tmp_path):
     rows = (tmp_path / "input_uncertainty.txt").read_text().splitlines()
     # Center at 2: weighted distance 3; best placement at 0 would give 2.
     assert float(rows[1].split("\t")[1]) == pytest.approx(3)
+
+
+def test_standalone_generators_feed_cli_filters(tmp_path):
+    doc = document([[(0, 1)], [(8, 1)]])
+    path = tmp_path / "sample.jplace"
+    path.write_text(json.dumps(doc))
+    runner = CliRunner()
+    settings = ["--trials", "103", "--random-seed", "14"]
+    for command, cache in [("uncertainty", "pre"), ("dispersion", "post")]:
+        result = runner.invoke(app, [f"random-placement-{command}", "-t", str(path),
+                                     "-o", str(tmp_path / cache), *settings])
+        assert result.exit_code == 0, result.exception
+    common = ["-i", str(path), "-w", "-o", str(tmp_path), *settings]
+    for command in [["uncertainty-score", "-r", str(tmp_path / "pre")],
+                    ["subgenome-consensus", "--pre-filter", "-r", str(tmp_path / "pre"),
+                     "--post-filter", "--post-null-path", str(tmp_path / "post")]]:
+        result = runner.invoke(app, [*command, *common])
+        assert result.exit_code == 0, result.exception

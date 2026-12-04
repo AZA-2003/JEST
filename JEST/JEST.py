@@ -30,7 +30,7 @@ Arguments:
     - alpha (Optional, 0.05 by default): uncertainty-value cutoff.
     - random_placements (Optional, 10 by default): number of placements per trial when calculating 
                                                   the uncertainty scores due to random placements.
-    - trials (Optional, 1000 by default): number of random placements trials.
+    - trials (Optional, 10000 by default): number of random placements trials.
     - num_threads (Optional, 32  by default): number of parallel threads (for performance purposes)
     - random_path (Optional): unless a path to a null distribution is passed, the function will generate a null 
                             distribution for uncertainty scoring; to produce a file consisting of a null distribution 
@@ -44,7 +44,7 @@ def uncertainty_score(jplace_path: Annotated[str, typer.Option("-i","--in",help 
                       filter_queries: Annotated[bool, typer.Option("-f","--filter", help = "whether to filter queries past an uncertainty threshold.", show_default = True)] = False,
                       alpha: Annotated[float, typer.Option("-a","--alpha", help = "filter-value cutoff percentage.", show_default = True)] = 0.05,
                       random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
-                      trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 1000,
+                      trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 10000,
                       num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
                       random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "Indexed pre-filter null JSON, or legacy text scores with --method legacy.", show_default = False)] = "",
                       method: Annotated[str, typer.Option("--method", help="Uncertainty method: frechet or legacy.")] = "frechet",
@@ -247,7 +247,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                       filter_queries: Annotated[bool, typer.Option("-f","--filter", help = "whether to filter queries past an uncertainty threshold.", show_default = True)] = False,
                         alpha: Annotated[float, typer.Option("-a","--alpha", help = "filter-value cutoff percentage.", show_default = True)] = 0.05,
                         random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
-                        trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 1000,
+                        trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 10000,
                         num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
                         random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "Saved pre-filter null JSON for indexed methods (requires --pre-filter); legacy uses a text score file.", show_default = False)] = "",
                         get_error: Annotated[bool, typer.Option("-e","--get-error", help = "whether to measure weighted distance of consensus to its constituents.", show_default = True)] = False,
@@ -257,11 +257,12 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         method: Annotated[str, typer.Option("--method", help="Consensus method: exponential_mode (kernel-alpha defaults to 1), frechet, or legacy.")] = "exponential_mode",
                         return_diagnostics: Annotated[bool, typer.Option("--return-diagnostics", help="Return consensus diagnostics alongside placements (Python API).")] = False,
                         pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = False,
-                        post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", help="Frechet: mark queries distant from group consensus, without refitting.")] = False,
+                        post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", help="Indexed methods: mark queries distant from group consensus, without refitting.")] = False,
                         pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", help="Pre-filter null percentile cutoff; defaults to alpha.")] = None,
                         post_alpha: Annotated[float | None, typer.Option("--post-alpha", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
                         random_seed: Annotated[int, typer.Option("--random-seed", help="Frechet filtering null-sampling seed.")] = 48,
-                        kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None):
+                        kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None,
+                        post_null_path: Annotated[str, typer.Option("--post-null-path", help="Saved centered post-filter null JSON.")] = ""):
 
     """
     Summarizes multiple subgenome (contigs, genes, etc..) placements to a single placement on the tree. 
@@ -279,8 +280,8 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                    pre_filter=pre_filter, post_filter=post_filter, pre_alpha=pre_alpha,
                    post_alpha=post_alpha, alpha=alpha, trials=trials,
                    random_placements=random_placements, random_seed=random_seed,
-                   random_dist_path=random_dist_path, method=method, kernel_alpha=kernel_alpha)
-    if pre_filter or post_filter or pre_alpha is not None or post_alpha is not None or random_seed != 48:
+                   random_dist_path=random_dist_path, post_null_path=post_null_path, method=method, kernel_alpha=kernel_alpha)
+    if post_null_path or pre_filter or post_filter or pre_alpha is not None or post_alpha is not None or random_seed != 48:
         raise ValueError("The new pre/post filtering controls require method='frechet'")
     if return_diagnostics:
         raise ValueError("return_diagnostics requires an indexed consensus method")
@@ -406,28 +407,32 @@ def placement_error(jplace_path: Annotated[str, typer.Option("-i", "--in",help =
 
     return CTree.placement_error(jplace_tree, tree, jplace_file["placements"], placement_label, num_threads, edge_error,  dest_path, is_tree_path)
 
-'''
-Produces a null distribution of placements given a tree. This is done by simulating trials where a fixed number of nodes areselected and a reference node is chosen amongst them. The average distance between the reference node and the other nodes is then caluclated. The null distribution is the distribution of these scores. This is useful for filtering queries based on uncertainty scores.
-
-Arguments:
-    - tree_path (Required): path to a Newick tree or string.
-    - dest_file (Required): directory path where results are stored.
-    - random_placements (Optional, default is 10): number of nodes selected per trial-- represents the number of placements 
-                                                per query.
-    - trials (Optional, 1000 by default): number of random placements trials.
-    - num_threads (Optional, 1  by default): number of parallel threads (for performance purposes).
-'''
 @app.command()
-def random_placement_uncertainty(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "path to newick tree or string.", show_default = False)],                      
+def random_placement_dispersion(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "Placement jplace file or edge-numbered Newick tree (file or string).", show_default = False)],
                     dest_file: Annotated[str, typer.Option("-o", "--out",help = "output file path", show_default = False)],
                     random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
-                    trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 1000,
-                    num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1):
-    
-    """
-    Produces a null distribution of placements given a tree.
-    """
-    ## TODO check if path or string
+                    trials:  Annotated[int, typer.Option("--trials", help = "number of random placements trials.", show_default = True)] = 10000,
+                    num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
+                    random_seed: Annotated[int, typer.Option("--random-seed")] = 48):
+    """Write the centered post-consensus null for --post-null-path."""
+    from .frechet_filtering import write_random_null
+    return write_random_null(tree_path, dest_file, "post", trials, random_placements, random_seed, num_threads)
+
+
+@app.command()
+def random_placement_uncertainty(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "Placement jplace file or edge-numbered Newick tree (file or string).", show_default = False)],
+                    dest_file: Annotated[str, typer.Option("-o", "--out",help = "output file path", show_default = False)],
+                    random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
+                    trials:  Annotated[int, typer.Option("--trials", help = "number of random placements trials.", show_default = True)] = 10000,
+                    num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
+                    random_seed: Annotated[int, typer.Option("--random-seed")] = 48,
+                    method: Annotated[str, typer.Option("--method", help="frechet (indexed cache) or legacy (text scores).")] = "frechet"):
+    """Write the pre-consensus null for uncertainty-score and subgenome-consensus (-r)."""
+    if method == "frechet":
+        from .frechet_filtering import write_random_null
+        return write_random_null(tree_path, dest_file, "pre", trials, random_placements, random_seed, num_threads)
+    if method != "legacy":
+        raise ValueError("method must be frechet or legacy")
     if os.path.isfile(tree_path) == True:
         is_tree_path = True
     else:
@@ -449,7 +454,7 @@ def multi_copy_consensus(jplace_path: str,
                          dest_path: str= ".",
                          alpha: float = 0.05,
                          random_placements: int = 100,
-                         trials: int = 1000,
+                         trials: int = 10000,
                          num_threads: int = 32, 
                          genome_mapper: str = ""):
     
