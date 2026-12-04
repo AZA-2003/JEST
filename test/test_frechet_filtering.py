@@ -352,3 +352,21 @@ def test_plain_newick_cache_gzip_and_fractional_edge_error(tmp_path):
                     dict(post_filter=False, post_alpha=.2)]:
         with pytest.raises(ValueError):
             subgenome_consensus(str(path), False, **options)
+
+
+def test_merge_legacy_cutoff_aliases_and_record_order(tmp_path, monkeypatch):
+    from JEST.JEST import CTree
+    doc = document([[(0, 1)], [(8, 1)]], ["z", "a"])
+    path = tmp_path / "legacy.jplace"
+    path.write_text(json.dumps(doc))
+    monkeypatch.setattr(CTree, "get_random_placements_uncertainty", lambda *args: [0, 1])
+    monkeypatch.setattr(CTree, "get_uncertainty_pvalue", lambda *args: {"a": .1, "z": .8})
+    def grouped(tree, plain, records, *args):
+        assert records == doc["placements"][1:]
+        return {"jplace": records, "consensus": [["g"], ["tip"]]}
+    monkeypatch.setattr(CTree, "subgenome_consensus", grouped)
+    monkeypatch.setattr(CTree, "placement_stat_subgenome", lambda *args: {"a": .4})
+    run = CliRunner().invoke(app, ["subgenome-consensus", "-i", str(path), "-w", "-o", str(tmp_path),
+                                   "--method", "legacy", "--filter", "--alpha-pre", ".2", "--alpha-post", ".5"])
+    assert run.exit_code == 0, run.exception
+    assert json.loads((tmp_path / "legacy_postconsensus_filtered_0.5.jplace").read_text())["placements"] == doc["placements"][1:]

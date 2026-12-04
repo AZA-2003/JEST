@@ -22,7 +22,7 @@ setup(
     'JEST': ['_CTree.so'],
     },
     zip_safe=False,
-    install_requires=[],
+    install_requires=["typer"],
     entry_points={
         'console_scripts': ["JEST=JEST.JEST:app",]
                 }

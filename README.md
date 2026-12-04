@@ -23,7 +23,7 @@ pip install JEST-Phylo
 While it is recommended to use `pip` for installation, it is possible to set up JEST by cloning the repository and running the following steps:
 ```bash
 cd JEST/JEST/
-bash compile_CTree.sh $CONDA_PREFIX/include/python*
+bash compile_CTree.sh
 export PYTHONPATH=$PYTHONPATH:<absolute path to github clone>
 ```
 After setup, JEST can be used in any Python3 file by importing as follows:

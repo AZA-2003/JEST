@@ -4,7 +4,7 @@ in Python for better usability while maintaining performance.
 '''
 
 from . import __version__, _CTree as CTree
-from .utils import label_internal_nodes,read_jplace, ERROR_FILTER, ERROR_RANDOM, ERROR_MAPPER
+from .utils import label_internal_nodes,read_jplace, ERROR_FILTER, ERROR_RANDOM, ERROR_MAPPER, ERROR_ALPHA_RANDOM_MISMATCH
 import json
 import re
 import os
@@ -142,7 +142,7 @@ def uncertainty_score(jplace_path: Annotated[str, typer.Option("-i","--in",help 
     fields = jplace_file["fields"]
     lwr_idx = fields.index("like_weight_ratio")
     edge_num_idx = fields.index("edge_num")
-    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_uncertainty.txt"))
+    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_uncertainty.txt"))
     print(f"Generating uncertainty scores and writing to {dest_file}.")
     results = CTree.get_uncertainty_pvalue(jplace_tree, tree, 
             jplace_file["placements"], random_placements, 
@@ -158,15 +158,15 @@ def uncertainty_score(jplace_path: Annotated[str, typer.Option("-i","--in",help 
             if score > alpha:
                 filtered_queries.append(name)
             else:
-                remaining_placements.append(jplace_file["placements"][idx])
+                remaining_placements.append(next((p for p in jplace_file["placements"] if (lambda x:x["n"][0] == name )(p)), None))
         jplace_file["placements"] = remaining_placements
         if write_file:
             print("Writing to file...")
-            new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_filtered_{alpha}.jplace"))
+            new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_filtered_{alpha}.jplace"))
             with open(new_jplace_path, "w") as f:
                 json.dump(jplace_file, f, indent=4)
             if len(filtered_queries) > 0:
-                filtered_queries_path = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_filtered_queries_{alpha}.txt"))
+                filtered_queries_path = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_filtered_queries_{alpha}.txt"))
                 with open(filtered_queries_path, "w") as f:
                     f.write('\n'.join(filtered_queries))
 
@@ -222,12 +222,12 @@ def placement_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
     tree = re.sub(r"{[0-9]+}","",jplace_tree)
     fields = jplace_file["fields"]
     placements = jplace_file["placements"]
-    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_placement_error.txt"))
+    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_placement_error.txt"))
     results =  CTree.placement_consensus(jplace_tree, tree, placements, num_threads,dest_file, get_error, edge_error, fields)
     jplace_file["placements"] = results 
     if write_file:
         print("Writing to file...")
-        new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_placement_consensus.jplace"))
+        new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_placement_consensus.jplace"))
         with open(new_jplace_path, "w") as f:
             json.dump(jplace_file, f, indent=4)
     return results
@@ -261,7 +261,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         write_file: Annotated[bool, typer.Option("-w", "--write-to-file", help = "whether or not an output jplace file should be written.", show_default = False)],
                         dest_path:  Annotated[str, typer.Option("-o","--out", help = "directory path  where results are output.", show_default = True)] = ".",
                       filter_queries: Annotated[bool, typer.Option("-f","--filter", help = "whether to filter queries past an uncertainty threshold.", show_default = True)] = False,
-                        alpha: Annotated[float, typer.Option("-a","--alpha", help = "filter-value cutoff percentage.", show_default = True)] = 0.05,
+                        alpha: Annotated[float, typer.Option("-a", "--alpha", help="Default filtering percentile cutoff.")] = 0.05,
                         random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
                         trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 10000,
                         num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
@@ -274,8 +274,8 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         return_diagnostics: Annotated[bool, typer.Option("--return-diagnostics", help="Return consensus diagnostics alongside placements (Python API).")] = False,
                         pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = True,
                         post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", help="Indexed methods: mark queries distant from group consensus, without refitting.")] = False,
-                        pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", help="Pre-filter null percentile cutoff; defaults to alpha.")] = None,
-                        post_alpha: Annotated[float | None, typer.Option("--post-alpha", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
+                        pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", "--alpha-pre", help="Pre-filter null percentile cutoff; defaults to alpha.")] = None,
+                        post_alpha: Annotated[float | None, typer.Option("--post-alpha", "--alpha-post", "-ap", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
                         random_seed: Annotated[int, typer.Option("--random-seed", help="Frechet filtering null-sampling seed.")] = 48,
                         kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None,
                         post_null_path: Annotated[str, typer.Option("--post-null-path", help="Saved centered post-filter null JSON.")] = ""):
@@ -297,11 +297,15 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                    post_alpha=post_alpha, alpha=alpha, trials=trials,
                    random_placements=random_placements, random_seed=random_seed,
                    random_dist_path=random_dist_path, post_null_path=post_null_path, method=method, kernel_alpha=kernel_alpha)
-    if post_null_path or not pre_filter or post_filter or pre_alpha is not None or post_alpha is not None or random_seed != 48:
+    if post_null_path or not pre_filter or post_filter or random_seed != 48:
         raise ValueError("Legacy consensus always pre-filters. Stage-specific controls require frechet or exponential_mode.")
     if return_diagnostics:
         raise ValueError("return_diagnostics requires an indexed consensus method")
 
+    alpha_pre = alpha if pre_alpha is None else pre_alpha
+    alpha_post = alpha if post_alpha is None else post_alpha
+    if post_alpha is not None and not filter_queries:
+        raise ValueError("Legacy post_alpha requires filter_queries=True")
     try:
         if genome_map != "":
             re.compile(genome_map)
@@ -323,14 +327,14 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
         print(f"Reading the null distribution from {random_dist_path}.")
         with open(random_dist_path, "r") as f:
             random_placements = [float(line.strip()) for line in f]
-        if len(random_placements) * alpha < 1:
+        if (len(random_placements) * alpha_pre < 1) and (len(random_placements) * alpha_post < 1):
             raise ValueError(ERROR_ALPHA_RANDOM_MISMATCH)
 
     mean = sum(random_placements)/len(random_placements)
     std = math.sqrt(sum([(r-mean)*(r-mean) for r in random_placements])/len(random_placements) + 1e-8)
     print(f"Null Distribution generated with mean {mean} and standard deviation {std}") 
     fields = jplace_file["fields"]
-    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_preconsensus_uncertainty.txt"))
+    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_preconsensus_uncertainty.txt"))
     print(f"Generating uncertainty scores and writing to {dest_file}.")
     results = CTree.get_uncertainty_pvalue(jplace_tree, tree, 
             jplace_file["placements"], random_placements, 
@@ -342,26 +346,26 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
     remaining_placements = []
     filtered_queries = []
     for idx,(name,score) in enumerate(results.items()):
-        if score > alpha:
+        if score > alpha_pre:
             filtered_queries.append(name)
         else:
-            remaining_placements.append(jplace_file["placements"][idx])
+            remaining_placements.append(next((p for p in jplace_file["placements"] if (lambda x:x["n"][0] == name )(p)), None))
     #jplace_file["placements"] = remaining_placements
 
     print(f"Filtered {len(jplace_file['placements']) - len(remaining_placements)} subgenomes out of {len(jplace_file['placements'])}!") 
-    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_subgenome_error.txt"))
+    dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_subgenome_error.txt"))
     results = CTree.subgenome_consensus(jplace_tree, tree, remaining_placements,num_threads,dest_file, get_error, edge_error, fields, genome_map, multi_copy)
      
     jplace_file["placements"] = results["jplace"]
     if write_file:
         print("Writing to file...")
-        new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_subgenome_consensus.jplace"))
+        new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_subgenome_consensus.jplace"))
         with open(new_jplace_path, "w") as f:
             json.dump(jplace_file, f, indent=4)
     
     if filter_queries: 
         print("Obtaining consensus statistics..")
-        dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_subgenome_stats.txt"))
+        dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_subgenome_stats.txt"))
         subgenome_pvals = CTree.placement_stat_subgenome(jplace_tree, tree, remaining_placements, 
             dict(zip(results["consensus"][0], results["consensus"][1])), 
             num_threads, dest_file, fields, genome_map, 
@@ -371,7 +375,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
         remaining_placements_post = []
         filtered_queries = []
         for idx,(name,score) in enumerate(subgenome_pvals.items()):
-            if score > alpha:
+            if score > alpha_post:
                 filtered_queries.append(name)
             else:
                 remaining_placements_post.append(next((p for p in remaining_placements if (lambda x:x["n"][0] == name )(p)), None))
@@ -380,7 +384,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
         jplace_file["placements"] = remaining_placements_post
         if write_file:
             print("Writing to file...")
-            new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split("/")[-1].split('.')[0]}_postconsensus_filtered_{alpha}.jplace"))
+            new_jplace_path = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_postconsensus_filtered_{alpha_post}.jplace"))
             with open(new_jplace_path, "w") as f:
                 json.dump(jplace_file, f, indent=4)
      
