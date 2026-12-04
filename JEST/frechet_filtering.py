@@ -95,6 +95,48 @@ def _load_pre_null(path, expected):
     return sorted(scores)
 
 
+def _validate_sampling(trials, random_placements, random_seed, pre_filter):
+    _positive_integer(trials, "trials")
+    _positive_integer(random_placements, "random_placements")
+    if pre_filter and random_placements < 2:
+        raise ValueError("Pre-consensus filtering requires at least two random_placements")
+    if isinstance(random_seed, bool) or not isinstance(random_seed, int) or not 0 <= random_seed < 2**64:
+        raise ValueError("random_seed must be an unsigned 64-bit integer")
+
+
+def _random_buffers(index, trials, random_placements, random_seed):
+    samples = index.random_points(trials * random_placements, random_seed)
+    null_edges = [p.edge_num for p in samples]
+    null_distal = [p.distal_length for p in samples]
+    null_weights = [1 / random_placements] * len(null_edges)
+    null_offsets = list(range(0, len(null_edges) + 1, random_placements))
+    return (null_edges, null_distal, null_weights, null_offsets)
+
+
+def _query_uncertainty(prepared, mapping, alpha, null, null_buffers, trials, num_threads):
+    index, distributions, names_by_record = prepared
+    centers = index.solve_batch(*_buffers(distributions), [1] * len(distributions), num_threads)
+    if null is None:
+        random_centers = index.solve_batch(*null_buffers, [1] * trials, num_threads)
+        null = sorted(center.mean_distance for center in random_centers)
+    scores = []
+    for center, names in zip(centers, names_by_record):
+        reference = {"edge_num": center.edge_num, "distal_length": center.distal_length}
+        for name in names:
+            scores.append(_score(name, mapping.get(name), center.mean_distance, null, alpha, reference))
+    return scores, null
+
+
+def standalone_uncertainty(document, alpha, trials, random_placements, seed, num_threads, cache):
+    _validate_sampling(trials, random_placements, seed, True)
+    alpha = _cutoff(alpha, "alpha")
+    prepared = _prepare_consensus_input(document, num_threads)
+    metadata = _pre_null_metadata(document, trials, random_placements, seed)
+    null = _load_pre_null(cache, metadata) if cache else None
+    buffers = None if cache else _random_buffers(prepared[0], trials, random_placements, seed)
+    return _query_uncertainty(prepared, {}, alpha, null, buffers, trials, num_threads)
+
+
 def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_filter,
                        pre_alpha, post_alpha, trials, random_placements, random_seed,
                        random_dist_path="", method="frechet", kernel_alpha=None):
@@ -102,12 +144,7 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     _validate_filtering_method(method, post_filter, post_alpha if post_filter else None, random_dist_path)
     if random_dist_path and not pre_filter:
         raise ValueError("random_dist_path requires pre_filter=True; post-filter nulls are generated separately")
-    _positive_integer(trials, "trials")
-    _positive_integer(random_placements, "random_placements")
-    if pre_filter and random_placements < 2:
-        raise ValueError("Pre-consensus filtering requires at least two random_placements")
-    if isinstance(random_seed, bool) or not isinstance(random_seed, int) or not 0 <= random_seed < 2**64:
-        raise ValueError("random_seed must be an unsigned 64-bit integer")
+    _validate_sampling(trials, random_placements, random_seed, pre_filter)
     if pre_filter:
         pre_alpha = _cutoff(pre_alpha, "pre_alpha")
     if post_filter:
@@ -122,26 +159,12 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     # Reuse cached pre scores without sampling or fitting random centers.
     # Post-filtering still needs fresh point sets for its group-specific nulls.
     if post_filter or (pre_filter and pre_null is None):
-        samples = index.random_points(trials * random_placements, random_seed)
-        null_edges = [p.edge_num for p in samples]
-        null_distal = [p.distal_length for p in samples]
-        null_weights = [1 / random_placements] * len(null_edges)
-        null_offsets = list(range(0, len(null_edges) + 1, random_placements))
-        null_buffers = (null_edges, null_distal, null_weights, null_offsets)
+        null_buffers = _random_buffers(index, trials, random_placements, random_seed)
     pre_scores, post_scores = [], []
     retained = set(names)
     if pre_filter:
-        _, query_diagnostics = _solve_prepared_consensus(document, prepared, grouped=False, num_threads=num_threads, method="frechet")
-        if pre_null is None:
-            null_results = index.solve_batch(*null_buffers, [1] * trials, num_threads)
-            pre_null = sorted(r.mean_distance for r in null_results)
-        for i, row in enumerate(names_by_record):
-            reference = query_diagnostics[i]
-            for name in row:
-                score = _score(name, mapping[name], reference["mean_distance"], pre_null, pre_alpha, reference)
-                pre_scores.append(score)
-                if score["filtered"]:
-                    retained.remove(name)
+        pre_scores, pre_null = _query_uncertainty(prepared, mapping, pre_alpha, pre_null, null_buffers if pre_null is None else None, trials, num_threads)
+        retained.difference_update(row["query"] for row in pre_scores if row["filtered"])
     before_consensus = _select_records(document["placements"], retained)
     groups = {}
     for i, row in enumerate(names_by_record):

@@ -46,11 +46,41 @@ def uncertainty_score(jplace_path: Annotated[str, typer.Option("-i","--in",help 
                       random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
                       trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 1000,
                       num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
-                      random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "path to a txt file representing the null distribution.", show_default = False)] = ""):
-    
-    """
-    Calculates uncertainty scores for a given jplace file while also providing filtering capabilities.
-    """
+                      random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "Indexed pre-filter null JSON, or legacy text scores with --method legacy.", show_default = False)] = "",
+                      method: Annotated[str, typer.Option("--method", help="Uncertainty method: frechet or legacy.")] = "frechet",
+                      random_seed: Annotated[int, typer.Option("--random-seed")] = 48):
+    """Score each query by dispersion about its own Fréchet consensus."""
+    if method == "frechet":
+        from .frechet_filtering import standalone_uncertainty, _select_records
+        document = read_jplace(str(jplace_path))
+        if not document["placements"]:
+            return {}
+        scores, null = standalone_uncertainty(document, alpha, trials, random_placements,
+                                              random_seed, num_threads, random_dist_path)
+        mean = math.fsum(null) / len(null)
+        scale = math.sqrt(math.fsum((v - mean)**2 for v in null) / len(null)) + 1e-8
+        prefix = Path(jplace_path).name.split(".")[0]
+        dest = Path(dest_path)
+        dest.mkdir(parents=True, exist_ok=True)
+        with (dest / f"{prefix}_uncertainty.txt").open("w") as stream:
+            stream.write("name\tuncertainty raw score\tuncertainty normalized\tuncertainty p-value\n")
+            for row in scores:
+                raw = row["mean_distance"]
+                stream.write(f"{row['query']}\t{raw}\t{(raw-mean)/scale}\t{row['null_percentile']}\n")
+        results = {row["query"]: row["null_percentile"] for row in scores}
+        if not filter_queries:
+            return results
+        kept = {row["query"] for row in scores if not row["filtered"]}
+        remaining = _select_records(document["placements"], kept)
+        if write_file:
+            with (dest / f"{prefix}_filtered_{alpha}.jplace").open("w") as stream:
+                json.dump({**document, "placements": remaining}, stream, indent=4)
+            removed = [name for name in results if name not in kept]
+            if removed:
+                (dest / f"{prefix}_filtered_queries_{alpha}.txt").write_text("\n".join(removed))
+        return results, remaining
+    if method != "legacy":
+        raise ValueError("uncertainty method must be frechet or legacy")
     if os.path.getsize(jplace_path) == 0:
         print(f"{jplace_path} appears to be empty, exiting now.")
     try:

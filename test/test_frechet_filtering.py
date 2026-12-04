@@ -292,3 +292,16 @@ def test_pre_null_cli_round_trip(tmp_path):
     reused = runner.invoke(app, args + ["-r", str(cache)])
     assert reused.exit_code == 0, reused.output
     assert cache.read_text() == before
+
+
+def test_standalone_uncertainty_matches_prefilter(tmp_path):
+    from JEST import uncertainty_score
+    doc = document([[(0, 3), (8, 1)], [(4, 1)]])
+    path = tmp_path / "input.jplace"
+    path.write_text(json.dumps(doc))
+    report = filtered(doc, pre_filter=True)[-1]
+    scores = uncertainty_score(str(path), False, dest_path=str(tmp_path), trials=128)
+    assert scores == {row["query"]: row["null_percentile"] for row in report["pre_scores"]}
+    rows = (tmp_path / "input_uncertainty.txt").read_text().splitlines()
+    # Center at 2: weighted distance 3; best placement at 0 would give 2.
+    assert float(rows[1].split("\t")[1]) == pytest.approx(3)
