@@ -150,9 +150,9 @@ def placement_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes).", show_default = True)] = 1,
                         get_error: Annotated[bool, typer.Option("-e","--get-error", help = "whether to measure weighted distance of consensus to its constituents.", show_default = True)] = False,
                         edge_error: Annotated[bool, typer.Option("-ed", "--edge-error", help = "whether to measure error in terms of number of edges or branch lengths.", show_default = True)] = False,
-                        method: Annotated[str, typer.Option("--method", help="Consensus method: legacy, frechet, or exponential_mode.")] = "legacy",
+                        method: Annotated[str, typer.Option("--method", help="Consensus method: exponential_mode (kernel-alpha defaults to 1), frechet, or legacy.")] = "exponential_mode",
                         return_diagnostics: Annotated[bool, typer.Option("--return-diagnostics", help="Return consensus diagnostics alongside placements (Python API).")] = False,
-                        kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Required positive decay rate for exponential_mode; inverse branch-length units.")] = None):
+                        kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None):
 
     """
     Summarizes multiple placements for a given query to a single placement on the tree.
@@ -224,14 +224,14 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         edge_error: Annotated[bool, typer.Option("-ed", "--edge-error", help = "whether to measure error in terms of number of edges or branch lengths.", show_default = True)] = False,
                         genome_map: Annotated[str, typer.Option("-g", "--genome-map", help = "regex pattern or file that maps subgenomes to genomes.\n Passing nothing assumes that all subgenomes belong to the same genome.", show_default = True)]= "",
                         multi_copy: Annotated[bool, typer.Option("-m", "--multi-copy", "--multi", help = "whether the subgenomes are single or multicopy.\n Multicopied genomes have their contributions to the consensus split among them.")] = False,
-                        method: Annotated[str, typer.Option("--method", help="Consensus method: legacy, frechet, or exponential_mode.")] = "legacy",
+                        method: Annotated[str, typer.Option("--method", help="Consensus method: exponential_mode (kernel-alpha defaults to 1), frechet, or legacy.")] = "exponential_mode",
                         return_diagnostics: Annotated[bool, typer.Option("--return-diagnostics", help="Return consensus diagnostics alongside placements (Python API).")] = False,
-                        pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Frechet: filter dispersion around each query's own consensus.")] = False,
+                        pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = False,
                         post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", help="Frechet: mark queries distant from group consensus, without refitting.")] = False,
                         pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", help="Pre-filter null percentile cutoff; defaults to alpha.")] = None,
                         post_alpha: Annotated[float | None, typer.Option("--post-alpha", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
                         random_seed: Annotated[int, typer.Option("--random-seed", help="Frechet filtering null-sampling seed.")] = 48,
-                        kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Required positive decay rate for exponential_mode; inverse branch-length units.")] = None):
+                        kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None):
 
     """
     Summarizes multiple subgenome (contigs, genes, etc..) placements to a single placement on the tree. 

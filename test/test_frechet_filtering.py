@@ -9,7 +9,11 @@ from typer.testing import CliRunner
 from JEST import subgenome_consensus
 from JEST.JEST import app
 from JEST.CTree import TreeConsensusIndex
-from JEST.tree_consensus import consensus
+from functools import partial
+from JEST.tree_consensus import consensus as indexed_consensus
+
+# These regression suites intentionally exercise the explicit Frechet method.
+consensus = partial(indexed_consensus, method="frechet")
 from JEST.frechet_filtering import filtered_consensus, _score
 
 
@@ -182,7 +186,7 @@ def test_disabled_filters_and_alias_cli_outputs(tmp_path, monkeypatch):
     assert len(saved["placements"]) == 3
     assert saved["fields"] == doc["fields"]
     with pytest.raises(ValueError, match="require method"):
-        subgenome_consensus(str(path), False, pre_filter=True)
+        subgenome_consensus(str(path), False, method="legacy", pre_filter=True)
 
 
 def test_index_reused_partial_empty_groups_mapping_and_weight_invariance(tmp_path, monkeypatch):

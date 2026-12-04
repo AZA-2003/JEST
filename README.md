@@ -46,19 +46,22 @@ JEST --help
 
 Use `method="frechet"` in `placement_consensus` or `subgenome_consensus`, or
 `--method frechet` in the CLI, to minimize expected squared attachment distance
-with equal total weight per query. The default remains `legacy`.
+with equal total weight per query. In version 0.4.0, the default is `exponential_mode` with
+`--kernel-alpha 1` (Python: `kernel_alpha=1.0`) when the rate is omitted. Select
+`--method legacy` explicitly to retain the original algorithm.
 
 See [Fréchet consensus usage, conventions, and build instructions](docs/frechet_consensus.md).
 Rebuild the SWIG extension before using the new method.
 
-For optional Fréchet subgenome filtering, use `--pre-filter` (dispersion around
-each query's own consensus) and/or `--post-filter` (distance from its group
-consensus). Both are off by default; `--pre-alpha` and `--post-alpha` control
+For optional subgenome preprocessing with either indexed method, use
+`--pre-filter` (dispersion around each query's own Fréchet consensus).
+`--post-filter` (distance from group consensus) currently requires
+`--method frechet`. Both are off by default; `--pre-alpha` and `--post-alpha` control
 their separate null-percentile cutoffs. See the usage guide for scoring and
 retained-query output semantics.
 
 For exponential proximity modes, use `--method exponential_mode --kernel-alpha A`
-with an explicit positive decay rate. This method shares equal-query weighting
+to override the default decay rate of 1 with a positive value. This method shares equal-query weighting
 and the tree index with Fréchet consensus, but can return multiple numerical
 modes (resolved deterministically) and has its own `kernel_score` diagnostic.
 See [exponential-mode usage and numerical conventions](docs/exponential_mode.md).

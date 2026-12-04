@@ -10,7 +10,11 @@ from typer.testing import CliRunner
 from JEST import placement_consensus, subgenome_consensus
 from JEST.JEST import app
 from JEST.CTree import TreeConsensusIndex
-from JEST.tree_consensus import consensus
+from functools import partial
+from JEST.tree_consensus import consensus as indexed_consensus
+
+# These regression suites intentionally exercise the explicit Frechet method.
+consensus = partial(indexed_consensus, method="frechet")
 
 FIELDS = ["edge_num", "like_weight_ratio", "distal_length", "pendant_length"]
 
@@ -174,7 +178,7 @@ def test_legacy_wrapper_routing(tmp_path, monkeypatch):
         called.append(args)
         return document["placements"]
     monkeypatch.setattr(CTree, "placement_consensus", legacy)
-    assert placement_consensus(str(path), False) == document["placements"]
+    assert placement_consensus(str(path), False, method="legacy") == document["placements"]
     assert len(called) == 1
 
 

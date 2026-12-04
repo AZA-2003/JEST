@@ -33,13 +33,22 @@ def _validate_method(method, kernel_alpha):
         raise ValueError("Indexed consensus method must be 'frechet' or 'exponential_mode'")
     if method == "exponential_mode":
         if kernel_alpha is None:
-            raise ValueError("exponential_mode requires an explicit kernel_alpha")
+            # Keep an omission sentinel so other methods can reject explicit rates.
+            kernel_alpha = 1.0
         kernel_alpha = _finite_number(kernel_alpha, "kernel_alpha")
         if kernel_alpha <= 0:
             raise ValueError("kernel_alpha must be finite and positive")
     elif kernel_alpha is not None:
         raise ValueError("kernel_alpha is only supported with method='exponential_mode'")
     return kernel_alpha
+
+
+def _validate_filtering_method(method, post_filter, post_alpha, random_dist_path):
+    if method == "exponential_mode":
+        if post_filter or post_alpha is not None:
+            raise ValueError("Post-filtering is not yet calibrated for exponential_mode; use only pre_filter=True for independent Frechet-based preprocessing")
+        if random_dist_path:
+            raise ValueError("Legacy random_dist_path scores are not calibrated for Frechet-based preprocessing; omit it to generate a matching null distribution")
 
 
 def _edge_id(value):
@@ -175,7 +184,7 @@ def _prepare_consensus_input(document, num_threads):
     return index, distributions, names_by_record
 
 
-def consensus(document, *, grouped=False, genome_map="", num_threads=1, method="frechet", kernel_alpha=None):
+def consensus(document, *, grouped=False, genome_map="", num_threads=1, method="exponential_mode", kernel_alpha=None):
     """Compute consensus with one immutable reference index per input batch."""
     kernel_alpha = _validate_method(method, kernel_alpha)
     prepared = _prepare_consensus_input(document, num_threads)
@@ -267,14 +276,13 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         edge_error, genome_map="", multi_copy=False, filter_queries=False,
         return_diagnostics=False, pre_filter=False, post_filter=False,
         pre_alpha=None, post_alpha=None, alpha=0.05, trials=1000,
-        random_placements=10, random_seed=48, random_dist_path="", method="frechet", kernel_alpha=None):
+        random_placements=10, random_seed=48, random_dist_path="", method="exponential_mode", kernel_alpha=None):
 
     kernel_alpha = _validate_method(method, kernel_alpha)
     if multi_copy:
         raise ValueError("multi_copy conflicts with equal-query consensus weighting")
     post_filter = post_filter or filter_queries
-    if method == "exponential_mode" and (pre_filter or post_filter or pre_alpha is not None or post_alpha is not None or random_dist_path):
-        raise ValueError("Filtering is not yet calibrated for exponential_mode; pre/post filters and null-distribution inputs are unsupported")
+    _validate_filtering_method(method, post_filter, post_alpha, random_dist_path)
     if (pre_filter or post_filter) and not grouped:
         raise ValueError("Pre/post consensus filtering requires grouped consensus")
     if edge_error:
@@ -291,7 +299,8 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
             pre_alpha=alpha if pre_alpha is None else pre_alpha,
             post_alpha=alpha if post_alpha is None else post_alpha,
             trials=trials, random_placements=random_placements,
-            random_seed=random_seed, random_dist_path=random_dist_path)
+            random_seed=random_seed, random_dist_path=random_dist_path,
+            method=method, kernel_alpha=kernel_alpha)
     else:
         result, diagnostics = consensus(document, grouped=grouped, genome_map=genome_map, num_threads=num_threads, method=method, kernel_alpha=kernel_alpha)
     prefix = Path(path).stem

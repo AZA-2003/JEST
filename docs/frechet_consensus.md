@@ -1,7 +1,8 @@
 # Continuous Fréchet consensus
 
-Both consensus entry points accept `method="frechet"`. The default remains
-`"legacy"`. Fréchet consensus minimizes the expected **squared branch-length
+Both consensus entry points accept explicit `method="frechet"`. The default is
+now `"exponential_mode"`, with `kernel_alpha=1.0` by default; use `"legacy"` explicitly
+for the original algorithm. Fréchet consensus minimizes the expected **squared branch-length
 distance** between a consensus attachment point and the input attachments.
 Each logical query contributes equally after its placement weights are
 normalized. Pendant lengths do not enter the objective. The answer can lie
@@ -141,8 +142,9 @@ must lie in [0, 1]; percentile resolution is 1 / trials. `pre_alpha` and
 The existing `filter_queries=True` / `--filter` is an alias for enabling the
 Fréchet post-filter only; it does not implicitly enable the pre-filter. With
 both stages disabled, no null generation or filtering runs. Legacy-method calls
-retain their prior behavior; the new stage-specific controls require
-`method="frechet"`.
+retain their prior behavior when explicitly selected. Pre-filtering also works
+with `method="exponential_mode"` as independent Fréchet-based preprocessing;
+post-filtering requires `method="frechet"`.
 
 Legacy `random_dist_path` files contain scores calibrated for a different
 reference statistic. They are explicitly rejected when Fréchet filtering is
@@ -304,8 +306,8 @@ worker times, and RSS, are in [frechet_benchmark.jsonl](frechet_benchmark.jsonl)
 The benchmark script can reproduce these measurements on other machines.
 
 An alternative `method="exponential_mode"` maximizes expected exponential
-proximity using the same index, grouping, and serialization. It requires an
-explicit `kernel_alpha` and currently rejects filtering combinations. See
+proximity using the same index, grouping, and serialization. It uses `kernel_alpha=1.0` by default and supports Fréchet-based pre-filtering, but rejects
+post-filtering combinations. See
 [exponential-mode documentation](exponential_mode.md) for its objective,
 deterministic tie policy, API, and diagnostics.
 

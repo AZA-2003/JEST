@@ -17,10 +17,10 @@ def main():
     parser.add_argument("--groups", type=int, default=1000)
     parser.add_argument("--method", choices=["frechet", "exponential_mode"], default="frechet")
     parser.add_argument("--kernel-alpha", type=float, action="append",
-                        help="Required for exponential_mode; repeat to reuse the same index at different decay rates")
+                        help="Defaults to 1 for exponential_mode; repeat to reuse the same index at different decay rates")
     args = parser.parse_args()
     if args.method == "exponential_mode" and not args.kernel_alpha:
-        parser.error("exponential_mode requires --kernel-alpha")
+        args.kernel_alpha = [1.0]
     if args.method == "frechet" and args.kernel_alpha:
         parser.error("--kernel-alpha requires exponential_mode")
     if args.nodes < 128 or args.groups < 1:

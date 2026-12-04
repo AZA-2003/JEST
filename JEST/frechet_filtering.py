@@ -1,4 +1,4 @@
-"""Point-aware Fréchet filtering with separate, reproducible null calibrations.
+"""Fréchet-based preprocessing for indexed consensus, plus Fréchet post-filtering.
 
 Scores are mean branch-length distances, never MSE disguised as uncertainty.
 A null query has random_placements equally weighted attachments sampled
@@ -11,7 +11,9 @@ import csv
 import json
 from pathlib import Path
 
-from .tree_consensus import _prepare_consensus_input, _solve_prepared_consensus, _resolve_query_groups, _finite_number
+from .tree_consensus import (_prepare_consensus_input, _solve_prepared_consensus,
+                             _resolve_query_groups, _finite_number, _validate_method,
+                             _validate_filtering_method)
 
 SCORE_FIELDS = ["query", "group", "mean_distance", "null_percentile", "alpha", "filtered",
                 "reference_edge_num", "reference_distal_length"]
@@ -63,7 +65,9 @@ def _score(name, group, raw, null, alpha, reference):
 
 def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_filter,
                        pre_alpha, post_alpha, trials, random_placements, random_seed,
-                       random_dist_path=""):
+                       random_dist_path="", method="frechet", kernel_alpha=None):
+    kernel_alpha = _validate_method(method, kernel_alpha)
+    _validate_filtering_method(method, post_filter, post_alpha if post_filter else None, random_dist_path)
     if random_dist_path:
         raise ValueError("Legacy random_dist_path scores are not calibrated for Frechet filtering; omit it to generate stage-specific null distributions")
     _positive_integer(trials, "trials")
@@ -91,7 +95,7 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     pre_scores, post_scores = [], []
     retained = set(names)
     if pre_filter:
-        _, query_diagnostics = _solve_prepared_consensus(document, prepared, grouped=False, num_threads=num_threads)
+        _, query_diagnostics = _solve_prepared_consensus(document, prepared, grouped=False, num_threads=num_threads, method="frechet")
         null_results = index.solve_batch(*null_buffers, [1] * trials, num_threads)
         pre_null = sorted(r.mean_distance for r in null_results)
         for i, row in enumerate(names_by_record):
@@ -108,7 +112,8 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
             if name in retained:
                 groups.setdefault(mapping[name], []).append(i)
     result, diagnostics = _solve_prepared_consensus(document, prepared, grouped=True,
-                                              num_threads=num_threads, groups=groups)
+                                              num_threads=num_threads, groups=groups,
+                                              method=method, kernel_alpha=kernel_alpha)
     if post_filter and groups:
         references = {d["group"]: d for d in diagnostics}
         entries = [(name, i) for i, row in enumerate(names_by_record) for name in row if name in retained]
@@ -135,11 +140,13 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     remaining = _select_records(document["placements"], retained)
     filtering = {
         "pre_filter": pre_filter, "post_filter": post_filter,
+        "consensus_method": method,
+        "pre_filter_method": "frechet" if pre_filter else None,
         "pre_alpha": pre_alpha if pre_filter else None,
         "post_alpha": post_alpha if post_filter else None,
         "statistic": "normalized placement-weighted mean branch-length distance",
         "pre_reference": "each query's own Frechet consensus",
-        "post_reference": "group Frechet consensus after pre-filtering; not refitted after post-filtering",
+        "post_reference": "group Frechet consensus after pre-filtering; not refitted after post-filtering" if post_filter else None,
         "null_sampling": "independent uniform branch-length attachments with equal weights; includes positive root stem",
         "percentile": "fraction of null scores strictly less than observed; filter when percentile > alpha",
         "random_seed": random_seed, "trials": trials, "random_placements": random_placements,
@@ -148,7 +155,7 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         "post_filtered_queries": [s["query"] for s in post_scores if s["filtered"]],
         "omitted_groups": [g for g in original_groups if g not in groups],
     }
-    result["metadata"]["frechet"]["filtering"] = filtering
+    result["metadata"][method]["filtering"] = filtering
     return result, diagnostics, remaining, before_consensus, filtering
 
 

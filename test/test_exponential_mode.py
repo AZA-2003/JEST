@@ -122,7 +122,7 @@ def test_equal_query_rows_names_metadata_and_serialization(tmp_path):
     assert cli.exit_code == 0,cli.output+str(cli.exception)
 
 
-@pytest.mark.parametrize('alpha',[None,0,-1,float('inf'),float('nan'),True])
+@pytest.mark.parametrize('alpha',[0,-1,float('inf'),float('nan'),True])
 def test_kernel_parameter_validation(alpha,tmp_path):
     doc=document([[(0,1)]])
     with pytest.raises(ValueError):consensus(doc,method='exponential_mode',kernel_alpha=alpha)
@@ -135,7 +135,7 @@ def test_kernel_parameter_validation(alpha,tmp_path):
 
 def test_filter_rejection_and_batch_validation(tmp_path):
     doc=document([[(0,1)]]);path=tmp_path/'input.jplace';path.write_text(json.dumps(doc))
-    for options in [dict(pre_filter=True),dict(post_filter=True),dict(filter_queries=True),dict(pre_alpha=.2),dict(random_dist_path='old.txt')]:
+    for options in [dict(post_filter=True),dict(filter_queries=True),dict(post_alpha=.2)]:
         with pytest.raises(ValueError,match='not yet calibrated'):
             subgenome_consensus(str(path),False,method='exponential_mode',kernel_alpha=1,**options)
     index=TreeConsensusIndex(doc['tree'])
@@ -236,3 +236,76 @@ def test_long_root_short_local_segments_and_bounded_score():
     assert diag[0]['kernel_score'] == .5
     assert diag[0]['mean_squared_distance'] is None
     json.dumps(output,allow_nan=False)
+
+
+def test_frechet_prefilter_then_exponential_mode_reuses_index(tmp_path, monkeypatch):
+    import JEST.tree_consensus as module
+    from JEST.frechet_filtering import filtered_consensus
+    doc = document([[(0,1)], [(2,1),(4,1)], [(0,1),(10,1)]])
+    path = tmp_path/'prefilter.jplace';path.write_text(json.dumps(doc))
+    actual_index = module.TreeConsensusIndex
+    built = []
+    def counted(tree):
+        built.append(tree)
+        return actual_index(tree)
+    monkeypatch.setattr(module, 'TreeConsensusIndex', counted)
+    options = dict(method='exponential_mode',kernel_alpha=1,pre_filter=True,
+                   pre_alpha=.5,trials=128,return_diagnostics=True)
+    result = subgenome_consensus(str(path),True,str(tmp_path),get_error=True,**options)
+    assert len(built)==1
+    assert result['filtering']['pre_filtered_queries']==['q2']
+    assert result['filtering']['pre_filter_method']=='frechet'
+    assert result['filtering']['consensus_method']=='exponential_mode'
+    assert result['filtering']['post_reference'] is None
+    assert result['filtering']['pre_scores'][1]['reference_distal_length']==3
+    assert result['filtering']['pre_scores'][1]['mean_distance']==1
+    # A fresh mode solve on retained distributions must reproduce the output.
+    retained={**doc,'placements':result['remaining_placements']}
+    expected,diag=consensus(retained,grouped=True,method='exponential_mode',kernel_alpha=1)
+    assert result['placements']==expected['placements']
+    assert result['diagnostics']==diag
+    assert diag[0]['query_count']==2
+    frechet = subgenome_consensus(str(path),False,method='frechet',pre_filter=True,
+                                 pre_alpha=.5,trials=128,return_diagnostics=True)
+    assert result['filtering']['pre_scores']==frechet['filtering']['pre_scores']
+    # Filtering is independent of the group kernel rate and worker count.
+    other=subgenome_consensus(str(path),False,**{**options,'kernel_alpha':100},num_threads=4)
+    assert other['filtering']['pre_scores']==result['filtering']['pre_scores']
+    saved=json.loads((tmp_path/'prefilter_subgenome_consensus.jplace').read_text())
+    assert saved['metadata']['exponential_mode']['filtering']==result['filtering']
+    assert 'frechet' not in saved['metadata']
+    assert (tmp_path/'prefilter_preconsensus_filter.tsv').exists()
+    assert (tmp_path/'prefilter_preconsensus_filtered.jplace').exists()
+    assert not (tmp_path/'prefilter_postconsensus_filter.tsv').exists()
+    with pytest.raises(ValueError,match='not yet calibrated'):
+        subgenome_consensus(str(path),False,**options,post_filter=True)
+    with pytest.raises(ValueError,match='not calibrated'):
+        subgenome_consensus(str(path),False,**options,random_dist_path='old.txt')
+    with pytest.raises(ValueError,match='not yet calibrated'):
+        filtered_consensus(doc,genome_map='',num_threads=1,pre_filter=True,post_filter=True,
+                           pre_alpha=.5,post_alpha=.5,trials=128,random_placements=10,random_seed=48,
+                           method='exponential_mode',kernel_alpha=1)
+
+
+def test_default_exponential_api_cli_and_all_filtered(tmp_path):
+    doc=document([[(0,1)],[(2,1),(4,1)],[(0,1),(10,1)]])
+    path=tmp_path/'default.jplace';path.write_text(json.dumps(doc))
+    for api in [placement_consensus,subgenome_consensus]:
+        assert api(str(path),False)==api(str(path),False,method='exponential_mode',kernel_alpha=1)
+        assert api(str(path),False,kernel_alpha=None)==api(str(path),False,kernel_alpha=1)
+    assert consensus(doc)==consensus(doc,method='exponential_mode',kernel_alpha=1)
+    assert consensus(doc,kernel_alpha=None)==consensus(doc,kernel_alpha=1)
+    cli=CliRunner().invoke(app,['subgenome-consensus','-i',str(path),'-w','-o',str(tmp_path),
+                               '--pre-filter','--pre-alpha','0.5','--trials','128'])
+    assert cli.exit_code==0,cli.output+str(cli.exception)
+    saved=json.loads((tmp_path/'default_subgenome_consensus.jplace').read_text())
+    assert saved['metadata']['exponential_mode']['kernel_alpha']==1.0
+    assert saved['metadata']['exponential_mode']['filtering']['pre_filtered_queries']==['q2']
+    # All groups may disappear; retain the kernel schema without inventing a result.
+    doc['placements']=doc['placements'][2:]
+    path.write_text(json.dumps(doc))
+    result=subgenome_consensus(str(path),True,str(tmp_path),kernel_alpha=1,pre_filter=True,
+                              get_error=True,trials=32,return_diagnostics=True)
+    assert result['placements']==[] and result['diagnostics']==[]
+    assert result['filtering']['omitted_groups']==['consensus']
+    assert len((tmp_path/'default_subgenome_exponential_mode.tsv').read_text().splitlines())==1
