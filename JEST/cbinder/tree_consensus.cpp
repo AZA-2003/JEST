@@ -1,5 +1,7 @@
 #include "tree_consensus.h"
 #include <algorithm>
+#include <sstream>
+#include <iomanip>
 #include <cmath>
 #include <cctype>
 #include <cstdlib>
@@ -18,12 +20,13 @@
 namespace {
 using Real = long double;
 using Id = unsigned long long;
-struct Raw { int parent = -1; double length = 0; Id id = 0; bool annotated = false; std::string label; };
+struct Raw { size_t start=0, end=0; bool internal=false; int parent = -1; double length = 0; Id id = 0; bool annotated = false; std::string label; };
 struct Parser {
     const std::string& s; size_t pos = 0;
     void space() { while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos]))) ++pos; }
     char peek() { space(); return pos < s.size() ? s[pos] : '\0'; }
     void suffix(Raw& r) {
+        r.start=pos;
         space();
         if (peek() == '\'') {
             ++pos; bool closed = false;
@@ -57,6 +60,7 @@ struct Parser {
             catch (...) { throw std::invalid_argument("Edge ID exceeds uint64 range"); }
             r.annotated = true; ++pos;
         }
+        r.end=pos;
     }
     std::vector<Raw> parse() {
         std::vector<Raw> nodes; std::vector<int> stack;
@@ -67,7 +71,7 @@ struct Parser {
                 if (!c || c == ')' || c == ',' || c == ';') throw std::invalid_argument("Expected Newick node");
                 int v = static_cast<int>(nodes.size()); nodes.emplace_back();
                 nodes[v].parent = stack.empty() ? -1 : stack.back();
-                if (c == '(') { ++pos; stack.push_back(v); continue; }
+                if (c == '(') { nodes[v].internal=true; ++pos; stack.push_back(v); continue; }
                 suffix(nodes[v]); need_node = false;
             }
             char c = peek();
@@ -113,6 +117,31 @@ struct CompensatedSum {
     }
     Real get() const { return value+correction; }
 };
+}
+
+// Canonical sampling order follows the parsed tree, independently of edge IDs.
+std::string TreeConsensusIndex::normalized_tree(const std::string& tree, bool unit_edges) {
+    auto nodes = Parser{tree}.parse();
+    std::vector<size_t> order(nodes.size());
+    for(size_t i=0;i<nodes.size();++i) order[i]=i;
+    std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return nodes[a].start<nodes[b].start;});
+    std::ostringstream out;
+    out << std::setprecision(17);
+    size_t last=0;
+    for(auto i:order){
+        const auto& n=nodes[i];
+        for(size_t j=last;j<n.start;++j) if(!std::isspace(static_cast<unsigned char>(tree[j]))) out<<tree[j];
+        if(!n.internal){
+            out<<"'";
+            for(char ch:n.label){out<<ch;if(ch==39)out<<ch;}
+            out<<"'";
+        }
+        if(unit_edges ? n.annotated : (i!=0 || n.length>0 || nodes.size()==1))
+            out<<":"<<(unit_edges?1.:n.length)<<"{"<<(unit_edges?n.id:i)<<"}";
+        last=n.end;
+    }
+    out<<";";
+    return out.str();
 }
 
 struct TreeConsensusIndex::Impl {

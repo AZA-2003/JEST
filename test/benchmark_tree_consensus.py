@@ -11,11 +11,11 @@ import time
 from JEST.CTree import TreeConsensusIndex
 
 
-def main():
+def main(default_method="exponential_mode"):
     parser = argparse.ArgumentParser()
     parser.add_argument("--nodes", type=int, default=10000)
     parser.add_argument("--groups", type=int, default=1000)
-    parser.add_argument("--method", choices=["frechet", "exponential_mode"], default="frechet")
+    parser.add_argument("--method", choices=["frechet", "exponential_mode"], default=default_method)
     parser.add_argument("--kernel-alpha", type=float, action="append",
                         help="Defaults to 1 for exponential_mode; repeat to reuse the same index at different decay rates")
     args = parser.parse_args()

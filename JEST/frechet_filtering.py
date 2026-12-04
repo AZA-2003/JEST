@@ -5,6 +5,7 @@ A null query has random_placements equally weighted attachments sampled
 uniformly along total reference branch length. Null percentiles measure position
 in that reference distribution; they are not upper-tail significance p-values.
 """
+from .CTree import TreeConsensusIndex
 from bisect import bisect_left
 from copy import deepcopy
 import csv
@@ -64,9 +65,9 @@ def _score(name, group, raw, null, alpha, reference, correction=0):
 
 
 def _pre_null_metadata(document, trials, random_placements, random_seed):
-    # Exact serialization is deliberately conservative: equivalent rewritten
-    # trees must regenerate, rather than risk accepting different geometry.
+    normalized = TreeConsensusIndex.normalized_tree(document["tree"], False)
     return {"format": "jest_preconsensus_null", "version": 1,
+            "geometry_sha256": hashlib.sha256(normalized.encode()).hexdigest(),
             "tree_sha256": hashlib.sha256(document["tree"].encode("utf-8")).hexdigest(),
             "statistic": "mean_distance_to_own_frechet_center",
             "sampling": "uniform_branch_length_equal_weights_including_root_stem",
@@ -83,6 +84,10 @@ def _load_null(path, expected):
     if not isinstance(cached, dict):
         raise ValueError("Legacy scores are not calibrated for this filtering; expected a filter null JSON object")
     for key, value in expected.items():
+        if key == "geometry_sha256" and key not in cached:
+            continue  # Older caches require the original exact tree hash.
+        if key == "tree_sha256" and "geometry_sha256" in cached:
+            continue
         if type(cached.get(key)) is not type(value) or cached[key] != value:
             raise ValueError(f"Filter null cache mismatch: {key}; regenerate with matching tree and sampling settings")
     scores = cached.get("scores")
@@ -155,9 +160,7 @@ def write_random_null(tree_path, dest_file, stage, trials, random_placements, ra
     document = {"tree": tree}
     _validate_sampling(trials, random_placements, random_seed, stage == "pre")
     _positive_integer(num_threads, "num_threads")
-    if "{" not in tree:
-        raise ValueError("Use the placement .jplace file or its edge-numbered Newick tree for a reusable indexed cache")
-    index = TreeConsensusIndex(tree)
+    index = TreeConsensusIndex(TreeConsensusIndex.normalized_tree(tree, False))
     buffers = _random_buffers(index, trials, random_placements, random_seed)
     if stage == "pre":
         metadata = _pre_null_metadata(document, trials, random_placements, random_seed)
@@ -194,7 +197,7 @@ def standalone_uncertainty(document, alpha, trials, random_placements, seed, num
 
 def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_filter,
                        pre_alpha, post_alpha, trials, random_placements, random_seed,
-                       random_dist_path="", method="frechet", kernel_alpha=None, post_null_path=""):
+                       random_dist_path="", method="exponential_mode", kernel_alpha=None, post_null_path=""):
     kernel_alpha = _validate_method(method, kernel_alpha)
     if post_null_path and not post_filter:
         raise ValueError("post_null_path requires post_filter=True")

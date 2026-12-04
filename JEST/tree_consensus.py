@@ -184,7 +184,7 @@ def consensus(document, *, grouped=False, genome_map="", num_threads=1, method="
                                genome_map=genome_map, num_threads=num_threads, method=method, kernel_alpha=kernel_alpha)
 
 
-def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num_threads=1, groups=None, method="frechet", kernel_alpha=None):
+def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num_threads=1, groups=None, method, kernel_alpha=None):
     index, distributions, names_by_record = prepared
     records = document["placements"]
     columns = {field: i for i, field in enumerate(document["fields"])}
@@ -266,21 +266,27 @@ def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num
 
 def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         edge_error, genome_map="", multi_copy=False, filter_queries=False,
-        return_diagnostics=False, pre_filter=False, post_filter=False,
+        return_diagnostics=False, pre_filter=None, post_filter=False,
         pre_alpha=None, post_alpha=None, alpha=0.05, trials=10000,
         random_placements=10, random_seed=48, random_dist_path="", post_null_path="", method="exponential_mode", kernel_alpha=None):
 
     kernel_alpha = _validate_method(method, kernel_alpha)
     if multi_copy:
         raise ValueError("multi_copy conflicts with equal-query consensus weighting")
+    if pre_filter is None:
+        pre_filter = grouped
+    if not pre_filter and (random_dist_path or pre_alpha is not None):
+        raise ValueError("pre_alpha and random_dist_path require pre_filter=True")
     post_filter = post_filter or filter_queries
+    if not post_filter and post_alpha is not None:
+        raise ValueError("post_alpha requires post_filter=True")
     if post_null_path and not post_filter:
         raise ValueError("post_null_path requires post_filter=True")
     if (pre_filter or post_filter) and not grouped:
         raise ValueError("Pre/post consensus filtering requires grouped consensus")
-    if edge_error:
-        raise ValueError("Consensus diagnostics use continuous branch-length distance, not edge-count error")
-    with open(path) as stream:
+    import gzip
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt") as stream:
         document = json.load(stream)
     filtering = None
     remaining = before_consensus = document["placements"]
@@ -296,7 +302,31 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
             method=method, kernel_alpha=kernel_alpha)
     else:
         result, diagnostics = consensus(document, grouped=grouped, genome_map=genome_map, num_threads=num_threads, method=method, kernel_alpha=kernel_alpha)
-    prefix = Path(path).stem
+    if edge_error and diagnostics:
+        # Report distances in unit-edge geometry at the existing consensus.
+        units = TreeConsensusIndex(TreeConsensusIndex.normalized_tree(document["tree"], True))
+        original, distributions, names = _prepare_consensus_input({**document, "placements": before_consensus}, num_threads)
+        mapping = _resolve_query_groups([n for row in names for n in row], genome_map) if grouped else {}
+        members = {}
+        for i, row in enumerate(names):
+            if grouped:
+                for name in row:
+                    members.setdefault(mapping[name], []).append(i)
+            else:
+                members[tuple(row)] = [i]
+        def fraction(edge, distal):
+            length = original.edge_length(edge)
+            return distal / length if length else 0.0
+        for d in diagnostics:
+            group = d["group"] if grouped else tuple(d["group"])
+            points = [p for i in members[group] for p in distributions[i]]
+            edges, distances, weights, _ = zip(*points)
+            ref = d["edge_num"]
+            d["mean_edge_distance"] = units.mean_distance_batch(
+                edges, [fraction(e,x) for e,x in zip(edges, distances)], weights,
+                [0,len(edges)], [ref], [fraction(ref,d["distal_length"])], num_threads)[0]
+        get_error = True
+    prefix = Path(str(path).removesuffix(".gz")).stem
     kind = "subgenome" if grouped else "placement"
     if write_file or get_error:
         Path(dest_path).mkdir(parents=True, exist_ok=True)
@@ -318,6 +348,8 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         with open(Path(dest_path) / f"{prefix}_{kind}_{method}.tsv", "w", newline="") as stream:
             diagnostic_fields = ["group", "consensus_label", "edge_num", "distal_length", "query_count",
                                  "positive_row_count", "mean_squared_distance", "root_mean_squared_distance", "mean_distance"]
+            if edge_error:
+                diagnostic_fields.append("mean_edge_distance")
             if method == "exponential_mode":
                 diagnostic_fields += ["kernel_alpha", "kernel_score", "kernel_tie_count", "kernel_tie_tolerance"]
             writer = csv.DictWriter(stream, fieldnames=diagnostic_fields, delimiter="\t")

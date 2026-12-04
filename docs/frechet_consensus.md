@@ -73,12 +73,13 @@ name and capture the genome in group 1 and subgenome in group 2. Groups are
 returned in first-seen order. With no mapping, all queries form one group.
 
 `multi_copy=True` and feature columns in mapping files are rejected because
-they conflict with equal-query weighting. `edge_error=True` is also rejected:
-the new diagnostics measure continuous branch-length distance.
+they conflict with equal-query weighting. `edge_error=True` reports `mean_edge_distance` along the consensus-to-placement
+path, counting full edges as one and partial edges by their traversed fraction.
+A placement on a zero-length edge uses its child endpoint in unit-edge geometry.
 
 ## Optional pre- and post-consensus filtering
 
-Both stages are **off by default** and independently controlled on
+Pre-filtering defaults on and post-filtering defaults off. The stages are separate and independently controlled on
 `subgenome_consensus(method="frechet")`:
 
 ```python
@@ -156,9 +157,8 @@ Reuse it with `random_dist_path="..._preconsensus_null.json"` in Python or
 `--random-dist-path ..._preconsensus_null.json` (`-r`) on the CLI, with
 `--pre-filter` enabled. Both Fréchet and exponential mode accept the same cache;
 it is independent of query data, grouping, cutoff, and `kernel_alpha`.
-The exact jplace tree string and `trials`, `random_placements`, and `random_seed`
-must match. Equivalent trees serialized differently conservatively require
-regeneration. Missing, malformed, or incompatible caches raise an error.
+The ordered topology, tip labels, branch lengths, and `trials`, `random_placements`, and `random_seed`
+must match. Internal labels and edge IDs can differ. Older caches require the exact original tree. Missing, malformed, or incompatible caches raise an error.
 Legacy text-score files remain incompatible.
 
 For example (the second run can use different placements on the same tree):

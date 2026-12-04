@@ -24,7 +24,7 @@ def document(rows, names=None):
 
 
 def filtered(doc, **kwargs):
-    options = dict(genome_map="", num_threads=1, pre_filter=False, post_filter=False,
+    options = dict(method="frechet", genome_map="", num_threads=1, pre_filter=False, post_filter=False,
                    pre_alpha=.05, post_alpha=.05, trials=128, random_placements=10, random_seed=48)
     options.update(kwargs)
     return filtered_consensus(doc, **options)
@@ -173,7 +173,7 @@ def test_disabled_filters_and_alias_cli_outputs(tmp_path, monkeypatch):
     def forbidden(*args):
         raise AssertionError("Disabled filtering generated a null distribution")
     monkeypatch.setattr(TreeConsensusIndex, "random_points", forbidden)
-    baseline = subgenome_consensus(str(path), False, method="frechet", trials=0, random_dist_path="unused.txt")
+    baseline = subgenome_consensus(str(path), False, method="frechet", trials=0, pre_filter=False)
     assert baseline[1] == doc["placements"]
     monkeypatch.setattr(TreeConsensusIndex, "random_points", original)
     aliased = subgenome_consensus(str(path), False, method="frechet", filter_queries=True, trials=32)
@@ -190,8 +190,8 @@ def test_disabled_filters_and_alias_cli_outputs(tmp_path, monkeypatch):
     saved = json.loads((tmp_path / "input_postconsensus_filtered.jplace").read_text())
     assert len(saved["placements"]) == 3
     assert saved["fields"] == doc["fields"]
-    with pytest.raises(ValueError, match="require method"):
-        subgenome_consensus(str(path), False, method="legacy", pre_filter=True)
+    with pytest.raises(ValueError, match="Legacy consensus"):
+        subgenome_consensus(str(path), False, method="legacy", pre_filter=False)
 
 
 def test_index_reused_partial_empty_groups_mapping_and_weight_invariance(tmp_path, monkeypatch):
@@ -328,3 +328,27 @@ def test_standalone_generators_feed_cli_filters(tmp_path):
                      "--post-filter", "--post-null-path", str(tmp_path / "post")]]:
         result = runner.invoke(app, [*command, *common])
         assert result.exit_code == 0, result.exception
+
+
+def test_plain_newick_cache_gzip_and_fractional_edge_error(tmp_path):
+    import gzip
+    from JEST import random_placement_dispersion, random_placement_uncertainty
+    doc = document([[(2, 1)], [(8, 1)]])
+    doc["tree"] = "(tip:10{9})Internal{7};"
+    path = tmp_path / "input.jplace.gz"
+    with gzip.open(path, "wt") as stream:
+        json.dump(doc, stream)
+    pre, post = tmp_path / "pre.json", tmp_path / "post.json"
+    random_placement_uncertainty("(tip:10.0);", pre, trials=128)
+    random_placement_dispersion("(tip:10);", post, trials=128)
+    args = dict(method="frechet", trials=128, post_filter=True, return_diagnostics=True,
+                edge_error=True, dest_path=str(tmp_path))
+    expected = subgenome_consensus(str(path), False, **args)
+    actual = subgenome_consensus(str(path), False, random_dist_path=pre, post_null_path=post, **args)
+    assert actual == expected
+    assert actual["filtering"]["pre_filter"]
+    assert actual["diagnostics"][0]["mean_edge_distance"] == pytest.approx(.3)
+    for options in [dict(pre_filter=False, random_dist_path=pre), dict(pre_filter=False, pre_alpha=.2),
+                    dict(post_filter=False, post_alpha=.2)]:
+        with pytest.raises(ValueError):
+            subgenome_consensus(str(path), False, **options)

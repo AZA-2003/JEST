@@ -32,6 +32,7 @@ class TreeConsensusIndex {
 public:
     explicit TreeConsensusIndex(const std::string& newick);
     ~TreeConsensusIndex();
+    static std::string normalized_tree(const std::string& tree, bool unit_edges);
     std::string edge_label(unsigned long long edge_num) const;
     double edge_length(unsigned long long edge_num) const;
     // Uniform with respect to branch length, including any positive root stem.

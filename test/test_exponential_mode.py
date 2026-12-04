@@ -101,7 +101,7 @@ def test_equal_query_rows_names_metadata_and_serialization(tmp_path):
     assert out["metadata"]["exponential_mode"]["method"] == "exponential_mode"
     assert out["metadata"]["source"] == "test"
     path = tmp_path/'queries.jplace';path.write_text(json.dumps(doc))
-    cli = CliRunner().invoke(app,["subgenome-consensus","-i",str(path),"-w","-e","-o",str(tmp_path),"--method","exponential_mode","--kernel-alpha","1"])
+    cli = CliRunner().invoke(app,["subgenome-consensus","-i",str(path),"-w","-e","--no-pre-filter","-o",str(tmp_path),"--method","exponential_mode","--kernel-alpha","1"])
     assert cli.exit_code == 0, cli.output+str(cli.exception)
     saved = json.loads((tmp_path/'queries_subgenome_consensus.jplace').read_text())
     assert saved == out

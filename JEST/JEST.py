@@ -3,7 +3,7 @@ JEST.py wraps around the Cpp-binded functions
 in Python for better usability while maintaining performance.
 '''
 
-from . import _CTree as CTree
+from . import __version__, _CTree as CTree
 from .utils import label_internal_nodes,read_jplace, ERROR_FILTER, ERROR_RANDOM, ERROR_MAPPER
 import json
 import re
@@ -15,6 +15,20 @@ from pathlib import Path
 import typer
 
 app = typer.Typer(help="JEST library commands",no_args_is_help=True)
+
+
+def _show_version(value: bool):
+    if value:
+        typer.echo(f"JEST {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def cli(version: Annotated[bool, typer.Option("--version", callback=_show_version,
+                                              is_eager=True, help="Show the JEST version and exit.")] = False):
+    # Keep command output on stdout usable in pipelines.
+    typer.echo(f"JEST {__version__}", err=True)
+
 
 '''
 Calculates uncertainty scores for a given jplace file while also providing filtering capabilities based on a hyperparameter.
@@ -79,6 +93,8 @@ def uncertainty_score(jplace_path: Annotated[str, typer.Option("-i","--in",help 
             if removed:
                 (dest / f"{prefix}_filtered_queries_{alpha}.txt").write_text("\n".join(removed))
         return results, remaining
+    if method == "legacy" and random_seed != 48:
+        raise ValueError("Legacy sampling does not support --random-seed")
     if method != "legacy":
         raise ValueError("uncertainty method must be frechet or legacy")
     if os.path.getsize(jplace_path) == 0:
@@ -256,7 +272,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         multi_copy: Annotated[bool, typer.Option("-m", "--multi-copy", "--multi", help = "whether the subgenomes are single or multicopy.\n Multicopied genomes have their contributions to the consensus split among them.")] = False,
                         method: Annotated[str, typer.Option("--method", help="Consensus method: exponential_mode (kernel-alpha defaults to 1), frechet, or legacy.")] = "exponential_mode",
                         return_diagnostics: Annotated[bool, typer.Option("--return-diagnostics", help="Return consensus diagnostics alongside placements (Python API).")] = False,
-                        pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = False,
+                        pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = True,
                         post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", help="Indexed methods: mark queries distant from group consensus, without refitting.")] = False,
                         pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", help="Pre-filter null percentile cutoff; defaults to alpha.")] = None,
                         post_alpha: Annotated[float | None, typer.Option("--post-alpha", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
@@ -281,8 +297,8 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                    post_alpha=post_alpha, alpha=alpha, trials=trials,
                    random_placements=random_placements, random_seed=random_seed,
                    random_dist_path=random_dist_path, post_null_path=post_null_path, method=method, kernel_alpha=kernel_alpha)
-    if post_null_path or pre_filter or post_filter or pre_alpha is not None or post_alpha is not None or random_seed != 48:
-        raise ValueError("The new pre/post filtering controls require method='frechet'")
+    if post_null_path or not pre_filter or post_filter or pre_alpha is not None or post_alpha is not None or random_seed != 48:
+        raise ValueError("Legacy consensus always pre-filters. Stage-specific controls require frechet or exponential_mode.")
     if return_diagnostics:
         raise ValueError("return_diagnostics requires an indexed consensus method")
 
@@ -408,7 +424,7 @@ def placement_error(jplace_path: Annotated[str, typer.Option("-i", "--in",help =
     return CTree.placement_error(jplace_tree, tree, jplace_file["placements"], placement_label, num_threads, edge_error,  dest_path, is_tree_path)
 
 @app.command()
-def random_placement_dispersion(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "Placement jplace file or edge-numbered Newick tree (file or string).", show_default = False)],
+def random_placement_dispersion(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "Placement jplace file or Newick tree (file or string).", show_default = False)],
                     dest_file: Annotated[str, typer.Option("-o", "--out",help = "output file path", show_default = False)],
                     random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
                     trials:  Annotated[int, typer.Option("--trials", help = "number of random placements trials.", show_default = True)] = 10000,
@@ -420,7 +436,7 @@ def random_placement_dispersion(tree_path: Annotated[str, typer.Option("-t", "--
 
 
 @app.command()
-def random_placement_uncertainty(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "Placement jplace file or edge-numbered Newick tree (file or string).", show_default = False)],
+def random_placement_uncertainty(tree_path: Annotated[str, typer.Option("-t", "--tree-path", help = "Placement jplace file or Newick tree (file or string).", show_default = False)],
                     dest_file: Annotated[str, typer.Option("-o", "--out",help = "output file path", show_default = False)],
                     random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
                     trials:  Annotated[int, typer.Option("--trials", help = "number of random placements trials.", show_default = True)] = 10000,
@@ -431,6 +447,8 @@ def random_placement_uncertainty(tree_path: Annotated[str, typer.Option("-t", "-
     if method == "frechet":
         from .frechet_filtering import write_random_null
         return write_random_null(tree_path, dest_file, "pre", trials, random_placements, random_seed, num_threads)
+    if method == "legacy" and random_seed != 48:
+        raise ValueError("Legacy sampling does not support --random-seed")
     if method != "legacy":
         raise ValueError("method must be frechet or legacy")
     if os.path.isfile(tree_path) == True:

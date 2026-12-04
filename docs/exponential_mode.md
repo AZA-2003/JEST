@@ -85,7 +85,7 @@ result = subgenome_consensus(
 )
 ```
 
-Pre-filtering remains off by default. Its scores, null calibration, and decisions
+Grouped pre-filtering defaults on; use `--no-pre-filter` to disable it. Its scores, null calibration, and decisions
 are independent of `kernel_alpha`. `pre_alpha` defaults to the existing filtering
 `alpha` (0.05); `trials`, `random_placements`, and `random_seed` retain their
 existing meanings. Smaller `pre_alpha` is stricter: retain queries whose
@@ -105,7 +105,7 @@ genome’s exponential consensus using the shared centered null described in
 `<input>_preconsensus_null.json` when `write_file` or `get_error` is enabled.
 Reuse it with `--pre-filter -r <input>_preconsensus_null.json` (Python:
 `pre_filter=True, random_dist_path=...`). Caches are interchangeable between
-Fréchet and exponential mode, provided the exact tree string and sampling
+Fréchet and exponential mode, provided the ordered tree geometry and sampling
 settings (`trials`, `random_placements`, `random_seed`) match. Legacy text-score
 files remain rejected. See [cache details](frechet_consensus.md).
 

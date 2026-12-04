@@ -9,8 +9,8 @@ def test_public_python_names_remain_aliases():
     assert CTree.FrechetPoint is CTree.TreePoint
     assert CTree.FrechetResults is CTree.ConsensusResults
     assert CTree.FrechetPoints is CTree.TreePoints
-    assert frechet.consensus is tree_consensus.consensus
-    assert frechet.run is tree_consensus.run
+    assert frechet.consensus.keywords["method"] == "frechet"
+    assert frechet.run.keywords["method"] == "frechet"
     tree = '(tip:2{7});'
     old = CTree.FrechetTreeIndex(tree)
     new = CTree.TreeConsensusIndex(tree)

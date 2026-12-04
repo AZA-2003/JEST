@@ -2,4 +2,4 @@
 from benchmark_tree_consensus import main
 
 if __name__ == "__main__":
-    main()
+    main(default_method="frechet")

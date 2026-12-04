@@ -56,7 +56,7 @@ Rebuild the SWIG extension before using the new method.
 For optional subgenome preprocessing with either indexed method, use
 `--pre-filter` (dispersion around each query's own Fréchet consensus).
 `--post-filter` measures distance from the selected method’s group consensus.
-Reuse its centered null with `--post-null-path <input>_postconsensus_null.json`. Both are off by default; `--pre-alpha` and `--post-alpha` control
+Reuse its centered null with `--post-null-path <input>_postconsensus_null.json`. Pre-filtering defaults on (disable with `--no-pre-filter`); post-filtering defaults off. `--pre-alpha` and `--post-alpha` control
 their separate null-percentile cutoffs. See the usage guide for scoring and
 retained-query output semantics.
 
@@ -67,7 +67,7 @@ modes (resolved deterministically) and has its own `kernel_score` diagnostic.
 See [exponential-mode usage and numerical conventions](docs/exponential_mode.md).
 
 To generate reusable nulls before scoring, supply the reference jplace file
-(or its exact edge-numbered Newick tree) and use matching sampling settings:
+(or its Newick tree, with or without internal labels or edge numbers) and use matching sampling settings:
 
 ```bash
 JEST random-placement-uncertainty -t reference.jplace -o pre.json
@@ -78,3 +78,5 @@ JEST subgenome-consensus -i sample.jplace -w --pre-filter -r pre.json --post-fil
 
 Use `random-placement-uncertainty --method legacy` with a Newick tree to
 generate the text score file for legacy commands.
+
+See the [changelog](CHANGELOG.md) for version history and changes to defaults.
