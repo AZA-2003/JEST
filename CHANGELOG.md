@@ -2,6 +2,11 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.5
+
+- Integrated the v0.3.3 legacy filtering fixes, including matching retained placements by query name. Grouped consensus accepts `--alpha-pre` and `--alpha-post` as aliases for `--pre-alpha` and `--post-alpha`.
+- Declared Typer as a package dependency.
+
 ## 0.4.4
 
 - **Grouped pre-filtering is now on by default** for exponential and Fréchet consensus. Use `--no-pre-filter` to disable it. Post-filtering remains opt-in. Supplying a stage-specific cutoff or cache for a disabled stage raises an error.
