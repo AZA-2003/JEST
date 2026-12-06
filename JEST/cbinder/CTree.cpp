@@ -850,7 +850,7 @@ vector<vector<string>> get_subgenome_consensus(string jtree, string tree_string,
 	}
 	
 	// Redesigned to handle multiple genomes with multiple subgenomes
-	unordered_map<string, map<string,float>> lbl_to_l_ratio;
+	unordered_map<string, map<CT_NODE_T,float>> lbl_to_l_ratio;
 	unordered_map<string, float> p_l_ratio_sum;
 	unordered_map<string, float> subgenome_copy;
 
@@ -868,7 +868,7 @@ vector<vector<string>> get_subgenome_consensus(string jtree, string tree_string,
 						(int)tree_substring.rfind(')')});
 			float likelihood = placement.p[p_idx][lwr_idx];
 			vector<string> jtree_split = split_string(jtree.substr(ixs+1, ixe-ixs-1), ':');
-			string lbl_placement = jtree_split[0];
+			CT_NODE_T nd_placement = lbl_to_nd[jtree_split[0]];
 			#pragma omp critical
 			{
 				if (is_regex == true){
@@ -876,38 +876,40 @@ vector<vector<string>> get_subgenome_consensus(string jtree, string tree_string,
 					regex_match(placement.n[0], gmatch, gmap);
 					if (multi_copy == true){
 						p_l_ratio_sum[gmatch.str(1)] = (p_l_ratio_sum[gmatch.str(1)] * subgenome_copy[gmatch.str(2)] + likelihood);
-						lbl_to_l_ratio[gmatch.str(1)][lbl_placement] = (lbl_to_l_ratio[gmatch.str(1)][lbl_placement] * subgenome_copy[gmatch.str(2)] + likelihood);
+						lbl_to_l_ratio[gmatch.str(1)][nd_placement] = (lbl_to_l_ratio[gmatch.str(1)][nd_placement] * subgenome_copy[gmatch.str(2)] + likelihood);
 						subgenome_copy[gmatch.str(2)] += 1;
 						p_l_ratio_sum[gmatch.str(1)] /= subgenome_copy[gmatch.str(2)];
-						lbl_to_l_ratio[gmatch.str(1)][lbl_placement] /= subgenome_copy[gmatch.str(2)];
+						lbl_to_l_ratio[gmatch.str(1)][nd_placement] /= subgenome_copy[gmatch.str(2)];
 					}
 					else{
 						p_l_ratio_sum[gmatch.str(1)] += likelihood;
-						lbl_to_l_ratio[gmatch.str(1)][lbl_placement] += likelihood;
+						lbl_to_l_ratio[gmatch.str(1)][nd_placement] += likelihood;
 					}
 				}
 				else{
+					string n_genome = subgenome_to_genome[placement.n[0]];
 					if (multi_copy == true){
+
 						if (has_features == true){	
-							p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] = (p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] * subgenome_copy[placement.n[0]] + (likelihood * subgenome_to_feature[placement.n[0]]));
-							lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] = (lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] * subgenome_copy[placement.n[0]] + (likelihood * subgenome_to_feature[placement.n[0]]));
+							p_l_ratio_sum[n_genome] = (p_l_ratio_sum[n_genome] * subgenome_copy[placement.n[0]] + (likelihood * subgenome_to_feature[placement.n[0]]));
+							lbl_to_l_ratio[n_genome][nd_placement] = (lbl_to_l_ratio[n_genome][nd_placement] * subgenome_copy[placement.n[0]] + (likelihood * subgenome_to_feature[placement.n[0]]));
 						}
 						else{
-							p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] = (p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] * subgenome_copy[placement.n[0]] + likelihood);
-							lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] = (lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] * subgenome_copy[placement.n[0]] + likelihood);
+							p_l_ratio_sum[n_genome] = (p_l_ratio_sum[n_genome] * subgenome_copy[placement.n[0]] + likelihood);
+							lbl_to_l_ratio[n_genome][nd_placement] = (lbl_to_l_ratio[n_genome][nd_placement] * subgenome_copy[placement.n[0]] + likelihood);
 						}
 						subgenome_copy[placement.n[0]] += 1;
-						p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] /= subgenome_copy[placement.n[0]];
-						lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] /= subgenome_copy[placement.n[0]];
+						p_l_ratio_sum[n_genome] /= subgenome_copy[placement.n[0]];
+						lbl_to_l_ratio[n_genome][nd_placement] /= subgenome_copy[placement.n[0]];
 					}
 					else{
 						if (has_features == true){	
-							p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] += (likelihood * subgenome_to_feature[placement.n[0]]);
-							lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] += (likelihood * subgenome_to_feature[placement.n[0]]);
+							p_l_ratio_sum[n_genome] += (likelihood * subgenome_to_feature[placement.n[0]]);
+							lbl_to_l_ratio[n_genome][nd_placement] += (likelihood * subgenome_to_feature[placement.n[0]]);
 						}
 						else{
-							p_l_ratio_sum[subgenome_to_genome[placement.n[0]]] += likelihood;
-							lbl_to_l_ratio[subgenome_to_genome[placement.n[0]]][lbl_placement] += likelihood;	
+							p_l_ratio_sum[n_genome] += likelihood;
+							lbl_to_l_ratio[n_genome][nd_placement] += likelihood;	
 						}
 					}
 				}
@@ -935,115 +937,79 @@ vector<vector<string>> get_subgenome_consensus(string jtree, string tree_string,
 			continue;
 		}
 		// nice trick to normalize the likelihood weight ratio
-		auto normalize_p_l_ratio = [&p_l_ratio_sum, &genome](auto &n){n = n/(p_l_ratio_sum[genome]);};
+		//auto normalize_p_l_ratio = [&p_l_ratio_sum, &genome](auto &n){n = n/(p_l_ratio_sum[genome]);};
 		
-		vector<string> p_lbl(subgenomes.size()); vector<float> p_l_ratio(subgenomes.size());
-		p_lbl.reserve(subgenomes.size()); p_l_ratio.reserve(subgenomes.size());
+		vector<CT_NODE_T> p_lbl(subgenomes.size()); 
+		vector<float> p_l_ratio(subgenomes.size());
+		//unordered_map<CT_NODE_T, float> node_lwr;
+		p_lbl.reserve(subgenomes.size()); 
+		p_l_ratio.reserve(subgenomes.size());
 		size_t p2_idx = 0;
 		for (auto &pair2: subgenomes){
 			p_lbl[p2_idx] = pair2.first;
-			p_l_ratio[p2_idx] = pair2.second;
+			p_l_ratio[p2_idx] = pair2.second/(p_l_ratio_sum[genome]);
 			p2_idx+=1;
 		}
-		for_each(p_l_ratio.begin(), p_l_ratio.end(), normalize_p_l_ratio);
+		//for_each(p_l_ratio.begin(), p_l_ratio.end(), normalize_p_l_ratio);
 		//for(auto pxx : p_lbl) cout <<pxx<<"\n";
 		// step 2: perform subgenome consensus
 		string jest_label;
 		float max_jest_score = 0.0;
 		
 		if (p_lbl.size() == 1){
-			jest_label = p_lbl[0];
+			jest_label = tree.get_label(p_lbl[0]);
 		}
 		else{
-			vector<CT_NODE_T> node_placements;
-			for (size_t i =0; i < p_lbl.size(); i++)
-				node_placements.push_back(lbl_to_nd[p_lbl[i]]);
-			size_t ref_placement_idx = distance(p_l_ratio.begin(), max_element(p_l_ratio.begin(), p_l_ratio.end()));
-			//cout << ref_placement_idx<<"\n";
-			CT_NODE_T ref_placement = lbl_to_nd[p_lbl[ref_placement_idx]];
-			float weighted_score = 0.0;
-			for (size_t j = 0; j < node_placements.size(); j++){
-				weighted_score += abs(tree.calc_dist(ref_placement, node_placements[j])) * p_l_ratio[j];
-			}
-			float w_gamma  = 1/(weighted_score + 1e-8f);
-			map<string, float> TP_node, FP_node, FN_node;
-			map<string, size_t> count;
-			auto f_score = [&TP_node, &FP_node, &FN_node ](string lbl) -> float {
-					if(TP_node[lbl] > 0.0) return 2*TP_node[lbl]/(2*TP_node[lbl] + FP_node[lbl] + FN_node[lbl]); 
-					else return 0.0;
-			};		
-			deque<string> Deque;
-			for (string p : p_lbl) Deque.push_back(p);
-				string carrier_lbl;
-			while (Deque.size() != 0){
-				carrier_lbl = Deque.front();
-				count[carrier_lbl] += 1;
-				auto idx = find(p_lbl.begin(), p_lbl.end(), carrier_lbl);
-				if (idx != p_lbl.end()){
-					size_t p_idx = distance(p_lbl.begin(), idx);	
-					TP_node[carrier_lbl] = p_l_ratio[p_idx]*w_gamma;
-					FP_node[carrier_lbl] = (1.0-p_l_ratio[p_idx])*w_gamma;
-				}else{
-					TP_node[carrier_lbl] = 0.0;
-					FP_node[carrier_lbl] = w_gamma;	
-				}
-				if (!tree.is_leaf(lbl_to_nd[carrier_lbl])){
-					for (CT_NODE_T child : tree.get_children(lbl_to_nd[carrier_lbl])){
-						string child_lbl = tree.get_label(child);
-						TP_node[carrier_lbl] += TP_node[child_lbl]*exp(-w_gamma*tree.calc_dist(lbl_to_nd[carrier_lbl],child));
-						FP_node[carrier_lbl] += FP_node[child_lbl]*exp(-w_gamma*tree.calc_dist(lbl_to_nd[carrier_lbl],child));
-					}
-				}
-				if (count[carrier_lbl] == p_lbl.size())
-					break;
-				else if (tree.get_parent(lbl_to_nd[carrier_lbl]) != NULL_NODE)
-					Deque.push_back(tree.get_label(tree.get_parent(lbl_to_nd[carrier_lbl])));
-				Deque.pop_front();		
-			}
-			FN_node[carrier_lbl] = 0.0;
-			jest_label = carrier_lbl;
+			// vector<CT_NODE_T> node_placements;
+			// for (size_t i =0; i < p_lbl.size(); i++)
+			// 	node_placements.push_back(lbl_to_nd[p_lbl[i]]);
+			// size_t ref_placement_idx = distance(p_l_ratio.begin(), max_element(p_l_ratio.begin(), p_l_ratio.end()));
+			// //cout << ref_placement_idx<<"\n";
+			// CT_NODE_T ref_placement = lbl_to_nd[p_lbl[ref_placement_idx]];
+			unordered_set<CT_NODE_T> placement_set(p_lbl.begin(), p_lbl.end());
+			CT_NODE_T lca_node = tree.find_mrca(placement_set);
 
+			std::vector<CT_NODE_T> order = {lca_node};
+			for (size_t i = 0; i < order.size(); ++i) {
+				for (CT_NODE_T child : tree.get_children(order[i])) {
+					order.push_back(child);
+				}
+			}
 			
-			if (carrier_lbl == tree.get_label(tree.get_root()))
-				max_jest_score = 0.0;
-			else
-				max_jest_score = f_score(carrier_lbl);
-			Deque.clear();
-			for (CT_NODE_T child : tree.get_children(lbl_to_nd[carrier_lbl])){
-				string child_lbl = tree.get_label(child);
-				Deque.push_back(child_lbl);
-			}
-			while (Deque.size() != 0){
-				carrier_lbl = Deque.front();
-				CT_NODE_T parent = tree.get_parent(lbl_to_nd[carrier_lbl]);
-				string parent_lbl = tree.get_label(parent);
-				FN_node[carrier_lbl] = (FN_node[parent_lbl] + FP_node[parent_lbl] -
-					(FP_node[carrier_lbl] * exp(-w_gamma * tree.calc_dist(parent,lbl_to_nd[carrier_lbl])))) *
-					exp(-w_gamma * tree.calc_dist(parent,lbl_to_nd[carrier_lbl]));
-				float fs = f_score(carrier_lbl);
-				if (fs > max_jest_score){
-					max_jest_score = fs;
-					jest_label = carrier_lbl;
+			float w_gamma  = 1.0;
+			std::unordered_map<CT_NODE_T, float> TP_node, FP_node;
+			for (auto it = order.rbegin(); it != order.rend(); ++it) {
+				CT_NODE_T u = *it;
+				float lwr = 0.0f;
+				if (auto found = subgenomes.find(u); found != subgenomes.end()) {
+					lwr = found->second;
 				}
-				if (!tree.is_leaf(lbl_to_nd[carrier_lbl])){			
-					for (CT_NODE_T child : tree.get_children(lbl_to_nd[carrier_lbl])){
-						string child_lbl = tree.get_label(child);
-						Deque.push_back(child_lbl);
-					}
+
+				float tp = lwr;
+				float fp = 1.0f - lwr; // 1.0f for any non-placement / non-visited node
+
+				for (CT_NODE_T child : tree.get_children(u)) {
+					float decay = std::exp(-w_gamma * tree.get_edge_length(child));
+					tp += TP_node[child] * decay;
+					fp += FP_node[child] * decay;
 				}
-				Deque.pop_front();
+
+				TP_node[u] = tp;
+				FP_node[u] = fp;
+				if (float pos_lr = TP_node[u]/(FP_node[u] + 1e-8f);pos_lr  > max_jest_score){
+					jest_label = tree.get_label(u);
+					max_jest_score = pos_lr;
+				}
 			}
-		}
-		//consensus[pair.first] = jest_label;
+		}	
 		consensus[0][g_idx] = genome;
 		consensus[1][g_idx] = jest_label;
-		//c_idx+=1;
 		if (get_error == true){
 			#pragma omp critical
 			{
 				float con_error = 0.0;
 				for (size_t p_idx = 0; p_idx < p_lbl.size(); p_idx++){
-					con_error += get_placement_error(lbl_to_nd[jest_label], lbl_to_nd[p_lbl[p_idx]], tree, edge_error) * p_l_ratio[p_idx];
+					con_error += get_placement_error(lbl_to_nd[jest_label], p_lbl[p_idx], tree, edge_error) * p_l_ratio[p_idx];
 				}
 				outFile << genome <<"\t"<< jest_label << "\t" << con_error << "\n";
 			}

@@ -179,6 +179,7 @@ def _prepare_consensus_input(document, num_threads):
         clean = []
         for row in rows:
             if not isinstance(row, list) or len(row) != len(fields):
+                ## This is off
                 raise ValueError("Placement row size does not match fields")
             edge = _edge_id(row[columns["edge_num"]])
             length = index.edge_length(edge)
