@@ -2,6 +2,15 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.10
+
+- Grouped consensus now uses `--pre-alpha` and `--post-alpha`, each defaulting to 0.001. Use `--post-filter` in place of the former `--filter` flag. The Filtering help panel follows the order of the stages.
+- Each enabled indexed stage defaults to `ceil(10 / alpha)` null trials. An explicit `--trials` overrides both counts. Legacy consensus sizes its shared null using the stricter enabled cutoff.
+
+## 0.4.9
+
+- Use `--pre-null-path` for the pre-filter cache. The CLI also accepts `--random-dist-path` and `-r`. Grouped consensus help lists both null paths together.
+
 ## 0.4.8
 
 - Indexed commands clamp finite negative distal and pendant lengths to zero and warn once per input with a count for each field.

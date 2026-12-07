@@ -5,6 +5,8 @@ in Python for better usability while maintaining performance.
 
 from . import __version__, _CTree as CTree
 from .utils import label_internal_nodes,read_jplace, ERROR_FILTER, ERROR_RANDOM, ERROR_MAPPER, ERROR_ALPHA_RANDOM_MISMATCH
+from functools import wraps
+from inspect import signature
 import json
 import re
 import os
@@ -55,14 +57,14 @@ Returns the uncertainty scores for each query as well as the remaining queries i
 def uncertainty_score(jplace_path: Annotated[str, typer.Option("-i","--in",help = "path to input jplace file.", show_default=False)],
                       write_file:  Annotated[bool, typer.Option("-w","--write-to-file", help = "whether or not an output jplace file should be written.", show_default = False)],
                       dest_path:  Annotated[str, typer.Option("-o","--out", help = "directory path  where results are output.", show_default = True)] = ".",
-                      filter_queries: Annotated[bool, typer.Option("-f","--filter", help = "whether to filter queries past an uncertainty threshold.", show_default = True)] = False,
-                      alpha: Annotated[float, typer.Option("-a","--alpha", help = "filter-value cutoff percentage.", show_default = True)] = 0.05,
-                      random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
-                      trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 10000,
+                      filter_queries: Annotated[bool, typer.Option("-f","--filter", rich_help_panel="Filtering", help = "whether to filter queries past an uncertainty threshold.", show_default = True)] = False,
+                      alpha: Annotated[float, typer.Option("-a","--alpha", rich_help_panel="Filtering", help = "filter-value cutoff percentage.", show_default = True)] = 0.05,
+                      random_placements: Annotated[int, typer.Option("-rp","--random-placements", rich_help_panel="Filtering", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
+                      trials:  Annotated[int, typer.Option("-t","--trials", rich_help_panel="Filtering", help = "number of random placements trials.", show_default = True)] = 10000,
                       num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
-                      random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "Indexed pre-filter null JSON, or legacy text scores with --method legacy.", show_default = False)] = "",
+                      random_dist_path: Annotated[str, typer.Option("--pre-null-path", "--random-dist-path", "-r", rich_help_panel="Filtering", help = "Indexed pre-filter null JSON, or legacy text scores with --method legacy.", show_default = False)] = "",
                       method: Annotated[str, typer.Option("--method", help="Uncertainty method: frechet or legacy.")] = "frechet",
-                      random_seed: Annotated[int, typer.Option("--random-seed")] = 48):
+                      random_seed: Annotated[int, typer.Option("--random-seed", rich_help_panel="Filtering")] = 48):
     """Score each query by dispersion about its own Fréchet consensus."""
     if method == "frechet":
         from .frechet_filtering import standalone_uncertainty, _select_records
@@ -256,30 +258,29 @@ Arguments:
 Returns the consensus results as a dictionary and a list of remaining subgenomes
 '''
 
-@app.command()
 def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",help = "path to input jplace file.", show_default = False)],
                         write_file: Annotated[bool, typer.Option("-w", "--write-to-file", help = "whether or not an output jplace file should be written.", show_default = False)],
                         dest_path:  Annotated[str, typer.Option("-o","--out", help = "directory path  where results are output.", show_default = True)] = ".",
-                      filter_queries: Annotated[bool, typer.Option("-f","--filter", help = "whether to filter queries past an uncertainty threshold.", show_default = True)] = False,
-                        alpha: Annotated[float, typer.Option("-a", "--alpha", help="Default filtering percentile cutoff.")] = 0.05,
-                        random_placements: Annotated[int, typer.Option("-rp","--random-placements", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
-                        trials:  Annotated[int, typer.Option("-t","--trials", help = "number of random placements trials.", show_default = True)] = 10000,
+                      filter_queries: bool = False,
+                        alpha: float = 0.001,
+                        random_placements: Annotated[int, typer.Option("-rp","--random-placements", rich_help_panel="Filtering", help = "number of placements per one trial of random placement.", show_default = True)] = 10,
+                        trials:  Annotated[int | None, typer.Option("-t","--trials", rich_help_panel="Filtering", help="Trials per stage (default: 10 / its alpha, rounded up).", show_default=False)] = None,
                         num_threads:  Annotated[int, typer.Option("-n","--num-threads", help = "number of parallel threads (for performance purposes)", show_default = True)] = 1,
-                        random_dist_path: Annotated[str, typer.Option("-r","--random-dist-path", help = "Saved pre-filter null JSON for indexed methods (requires --pre-filter); legacy uses a text score file.", show_default = False)] = "",
+                        random_dist_path: Annotated[str, typer.Option("--pre-null-path", "--random-dist-path", "-r", rich_help_panel="Filtering", help = "Saved pre-filter null JSON for indexed methods (requires --pre-filter); legacy uses a text score file.", show_default = False)] = "",
                         get_error: Annotated[bool, typer.Option("-e","--get-error", help = "whether to measure weighted distance of consensus to its constituents.", show_default = True)] = False,
                         edge_error: Annotated[bool, typer.Option("-ed", "--edge-error", help = "whether to measure error in terms of number of edges or branch lengths.", show_default = True)] = False,
                         genome_map: Annotated[str, typer.Option("-g", "--genome-map", help = "regex pattern or file that maps subgenomes to genomes.\n Passing nothing assumes that all subgenomes belong to the same genome.", show_default = True)]= "",
                         multi_copy: Annotated[bool, typer.Option("-m", "--multi-copy", "--multi", help = "Split each marker’s genome vote equally among its retained copies. Indexed methods require a query/genome/marker TSV or two-capture regex.")] = False,
                         method: Annotated[str, typer.Option("--method", help="Consensus method: exponential_mode (kernel-alpha defaults to 1), frechet, or legacy.")] = "exponential_mode",
                         return_diagnostics: Annotated[bool, typer.Option("--return-diagnostics", help="Return consensus diagnostics alongside placements (Python API).")] = False,
-                        pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = True,
-                        post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", help="Indexed methods: mark queries distant from group consensus, without refitting.")] = False,
-                        pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", "--alpha-pre", help="Pre-filter null percentile cutoff; defaults to alpha.")] = None,
-                        post_alpha: Annotated[float | None, typer.Option("--post-alpha", "--alpha-post", "-ap", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
-                        random_seed: Annotated[int, typer.Option("--random-seed", help="Frechet filtering null-sampling seed.")] = 48,
+                        pre_filter: Annotated[bool, typer.Option("--pre-filter/--no-pre-filter", rich_help_panel="Filtering", help="Indexed methods: filter dispersion around each query's own Frechet consensus.")] = True,
+                        post_filter: Annotated[bool, typer.Option("--post-filter/--no-post-filter", rich_help_panel="Filtering", help="Indexed methods: mark queries distant from group consensus, without refitting.")] = False,
+                        pre_alpha: Annotated[float | None, typer.Option("--pre-alpha", "--alpha-pre", rich_help_panel="Filtering", help="Pre-filter null percentile cutoff (default 0.001).")] = None,
+                        post_alpha: Annotated[float | None, typer.Option("--post-alpha", "--alpha-post", "-ap", rich_help_panel="Filtering", help="Post-filter null percentile cutoff (default 0.001).")] = None,
+                        random_seed: Annotated[int, typer.Option("--random-seed", rich_help_panel="Filtering", help="Frechet filtering null-sampling seed.")] = 48,
                         kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None,
-                        post_null_path: Annotated[str, typer.Option("--post-null-path", help="Saved centered post-filter null JSON.")] = "",
-                        keep_all_if_empty: Annotated[bool, typer.Option("--keep-all-if-empty/--no-keep-all-if-empty", help="Restore a genome’s subgenomes if all fail the pre-filter.")] = True):
+                        post_null_path: Annotated[str, typer.Option("--post-null-path", rich_help_panel="Filtering", help="Saved centered post-filter null JSON.")] = "",
+                        keep_all_if_empty: Annotated[bool, typer.Option("--keep-all-if-empty/--no-keep-all-if-empty", rich_help_panel="Filtering", help="Restore a genome’s subgenomes if all fail the pre-filter.")] = True):
 
     """
     Summarizes multiple subgenome (contigs, genes, etc..) placements to a single placement on the tree. 
@@ -298,7 +299,8 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                    post_alpha=post_alpha, alpha=alpha, trials=trials,
                    random_placements=random_placements, random_seed=random_seed,
                    random_dist_path=random_dist_path, post_null_path=post_null_path, keep_all_if_empty=keep_all_if_empty, method=method, kernel_alpha=kernel_alpha)
-    if post_null_path or not pre_filter or post_filter or random_seed != 48:
+    filter_queries = filter_queries or post_filter
+    if post_null_path or not pre_filter or random_seed != 48:
         raise ValueError("Legacy consensus always pre-filters. Stage-specific controls require frechet or exponential_mode.")
     if return_diagnostics:
         raise ValueError("return_diagnostics requires an indexed consensus method")
@@ -306,7 +308,10 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
     alpha_pre = alpha if pre_alpha is None else pre_alpha
     alpha_post = alpha if post_alpha is None else post_alpha
     if post_alpha is not None and not filter_queries:
-        raise ValueError("Legacy post_alpha requires filter_queries=True")
+        raise ValueError("Legacy post_alpha requires --post-filter")
+    from .frechet_filtering import _trial_count
+    # Legacy uses one null for both stages, sized for the stricter cutoff.
+    trials = _trial_count(trials, min(alpha_pre, alpha_post) if filter_queries else alpha_pre)
     try:
         if genome_map != "":
             re.compile(genome_map)
@@ -411,6 +416,28 @@ Arguments:
                            This is useful when the ground truth is not part of the tree used in placement.
     - num_threads (Optional, 1  by default): number of parallel threads (for performance purposes)
 '''
+# Keep the historical Python parameters and positional order while exposing
+# only the two stage-specific switches to Typer.
+@wraps(subgenome_consensus)
+def _subgenome_cli(**kwargs):
+    return subgenome_consensus(**kwargs)
+
+
+_api_signature = signature(subgenome_consensus)
+_filter_help_order = (
+    "pre_filter", "pre_alpha", "random_dist_path", "keep_all_if_empty",
+    "post_filter", "post_alpha", "post_null_path",
+    "trials", "random_placements", "random_seed",
+)
+_cli_parameters = dict(_api_signature.parameters)
+for _name in ("filter_queries", "alpha"):
+    del _cli_parameters[_name]
+for _name in _filter_help_order:
+    _cli_parameters[_name] = _cli_parameters.pop(_name)
+_subgenome_cli.__signature__ = _api_signature.replace(parameters=_cli_parameters.values())
+app.command("subgenome-consensus")(_subgenome_cli)
+
+
 @app.command()
 def placement_error(jplace_path: Annotated[str, typer.Option("-i", "--in",help = "path to input jplace file.", show_default = False)],
                     dest_file: Annotated[str, typer.Option("-o", "--out",help = "output file path", show_default = False)],

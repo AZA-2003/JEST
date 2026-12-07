@@ -86,7 +86,7 @@ result = subgenome_consensus(
 
 Grouped pre-filtering defaults on; use `--no-pre-filter` to disable it. Its scores, null calibration, and decisions
 are independent of `kernel_alpha`. `pre_alpha` defaults to the existing filtering
-`alpha` (0.05); `trials`, `random_placements`, and `random_seed` retain their
+`alpha` (0.001); `trials`, `random_placements`, and `random_seed` retain their
 existing meanings. Smaller `pre_alpha` is stricter: retain queries whose
 lower-tail null percentile is at most the cutoff. See the
 [filtering conventions](frechet_consensus.md#optional-pre--and-post-consensus-filtering).
@@ -102,7 +102,7 @@ Enable post-filtering with `--post-filter`. Each query is scored against its
 genome’s exponential consensus using the shared centered null described in
 [the filtering guide](frechet_consensus.md). Pre-filtering saves
 `<input>_preconsensus_null.json` when `write_file` or `get_error` is enabled.
-Reuse it with `--pre-filter -r <input>_preconsensus_null.json` (Python:
+Reuse it with `--pre-filter --pre-null-path <input>_preconsensus_null.json` (Python:
 `pre_filter=True, random_dist_path=...`). Caches are interchangeable between
 Fréchet and exponential mode, provided the ordered tree geometry and sampling
 settings (`trials`, `random_placements`, `random_seed`) match. Legacy text-score
@@ -120,7 +120,7 @@ To retain a previous algorithm, specify `method="frechet"` / `method="legacy"`
 (CLI: `--method frechet` / `--method legacy`). An omitted kernel parameter is
 ignored for these methods, but an explicitly supplied value is still rejected.
 Python signatures retain `None` as an omission sentinel to distinguish those
-cases. `--alpha` remains a separate filtering cutoff. The low-level C++/SWIG
+cases. Filtering has separate `--pre-alpha` and `--post-alpha` cutoffs (both default to 0.001). The low-level C++/SWIG
 `TreeConsensusIndex.solve_batch` continues to compute the Fréchet mean, and
 `exponential_mode_batch` still takes an explicit decay-rate argument.
 

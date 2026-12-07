@@ -315,7 +315,7 @@ def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num
 def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         edge_error, genome_map="", multi_copy=False, filter_queries=False,
         return_diagnostics=False, pre_filter=None, post_filter=False,
-        pre_alpha=None, post_alpha=None, alpha=0.05, trials=10000,
+        pre_alpha=None, post_alpha=None, alpha=0.001, trials=None,
         random_placements=10, random_seed=48, random_dist_path="", post_null_path="", method="exponential_mode", kernel_alpha=None, keep_all_if_empty=True):
 
     kernel_alpha = _validate_method(method, kernel_alpha)

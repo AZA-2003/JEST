@@ -143,11 +143,11 @@ limitations. A smaller alpha is stricter: 0.05 retains only scores at or below
 the lower 5% of the random reference population, not everything below its 95th
 percentile. These ranks are not upper-tail significance p-values. Each alpha
 must lie in [0, 1]; percentile resolution is 1 / trials. `pre_alpha` and
-`post_alpha` independently default to the existing `alpha` argument (0.05).
+`post_alpha` independently default to the existing `alpha` argument (0.001).
 
 `--no-pre-filter` and `--no-post-filter` disable their respective stages.
-The existing `filter_queries=True` / `--filter` is an alias for enabling the
-post-filter only; it does not implicitly enable the pre-filter. With
+Use `--post-filter` in place of the former grouped `--filter` flag. Python
+callers can still use `filter_queries=True` to enable the post-filter. With
 both stages disabled, no null generation or filtering runs. Legacy-method calls
 retain their prior behavior when explicitly selected. Pre-filtering also works
 with `method="exponential_mode"` as independent Fréchet-based preprocessing;
@@ -160,7 +160,7 @@ The same payload is available as `filtering.pre_null_distribution` in Python
 diagnostics and consensus metadata.
 
 Reuse it with `random_dist_path="..._preconsensus_null.json"` in Python or
-`--random-dist-path ..._preconsensus_null.json` (`-r`) on the CLI, with
+`--pre-null-path ..._preconsensus_null.json` (`-r`) on the CLI, with
 `--pre-filter` enabled. Both Fréchet and exponential mode accept the same cache;
 it is independent of query data, grouping, cutoff, and `kernel_alpha`.
 The ordered topology, tip labels, branch lengths, and `trials`, `random_placements`, and `random_seed`
@@ -175,7 +175,7 @@ JEST subgenome-consensus -i second.jplace -w --pre-filter \
   -r results/first_preconsensus_null.json -o results
 ```
 
-Post-filtering uses 10,000 trials by default. Each block of 100 trials shares
+Each enabled stage defaults to ceil(10 / its alpha) trials. An explicit `--trials` overrides both stages and is required for alpha zero. Each block of 100 trials shares
 one branch-length-uniform reference r (the last block can be shorter). For
 each trial, subtract m(r) from its mean distance to r before pooling. Here
 m(r) is mean distance to 128 fixed branch-length-uniform pilot points.

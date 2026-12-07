@@ -8,6 +8,7 @@ in that reference distribution; they are not upper-tail significance p-values.
 from .CTree import TreeConsensusIndex
 from bisect import bisect_left
 from copy import deepcopy
+import math
 import warnings
 import csv
 import hashlib
@@ -98,6 +99,16 @@ def _load_null(path, expected):
     if expected["format"] == "jest_preconsensus_null" and any(score < 0 for score in scores):
         raise ValueError("Filter null scores must be nonnegative")
     return sorted(scores)
+
+
+def _trial_count(trials, alpha):
+    if trials is not None:
+        _positive_integer(trials, "trials")
+        return trials
+    alpha = _cutoff(alpha, "alpha")
+    if alpha == 0 or not math.isfinite(10 / alpha):
+        raise ValueError("Specify --trials for a zero or unrepresentably small alpha")
+    return math.ceil(10 / alpha)
 
 
 def _validate_sampling(trials, random_placements, random_seed, pre_filter):
@@ -216,30 +227,35 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         raise ValueError("post_null_path requires post_filter=True")
     if random_dist_path and not pre_filter:
         raise ValueError("random_dist_path requires pre_filter=True; post-filter nulls are generated separately")
-    _validate_sampling(trials, random_placements, random_seed, pre_filter)
     if pre_filter:
         pre_alpha = _cutoff(pre_alpha, "pre_alpha")
     if post_filter:
         post_alpha = _cutoff(post_alpha, "post_alpha")
+    pre_trials = _trial_count(trials, pre_alpha) if pre_filter else None
+    post_trials = _trial_count(trials, post_alpha) if post_filter else None
+    _validate_sampling(pre_trials or post_trials or 1, random_placements, random_seed, pre_filter)
     prepared = _prepare_consensus_input(document, num_threads)
     index, distributions, names_by_record = prepared
     names = [name for row in names_by_record for name in row]
     markers = {}
     mapping = _resolve_query_groups(names, genome_map, markers if multi_copy else None)
     original_groups = list(dict.fromkeys(mapping[name] for name in names))
-    pre_null_metadata = _pre_null_metadata(document, trials, random_placements, random_seed) if pre_filter else None
+    pre_null_metadata = _pre_null_metadata(document, pre_trials, random_placements, random_seed) if pre_filter else None
     pre_null = _load_null(random_dist_path, pre_null_metadata) if random_dist_path else None
-    null_buffers = None
-    if (post_filter and not post_null_path) or (pre_filter and pre_null is None):
-        null_buffers = _random_buffers(index, trials, random_placements, random_seed)
+    pre_buffers = None
+    if pre_filter and pre_null is None:
+        pre_buffers = _random_buffers(index, pre_trials, random_placements, random_seed)
     if post_filter:
+        post_buffers = pre_buffers if post_trials == pre_trials else None
+        if post_buffers is None and not post_null_path:
+            post_buffers = _random_buffers(index, post_trials, random_placements, random_seed)
         post_metadata, post_null, correction = _post_calibration(
-            document, index, null_buffers, trials, random_placements, random_seed, num_threads, post_null_path)
+            document, index, post_buffers, post_trials, random_placements, random_seed, num_threads, post_null_path)
     pre_scores, post_scores = [], []
     retained = set(names)
     restored_groups = []
     if pre_filter:
-        pre_scores, pre_null = _query_uncertainty(prepared, mapping, pre_alpha, pre_null, null_buffers if pre_null is None else None, trials, num_threads)
+        pre_scores, pre_null = _query_uncertainty(prepared, mapping, pre_alpha, pre_null, pre_buffers, pre_trials, num_threads)
         retained.difference_update(row["query"] for row in pre_scores if row["filtered"])
         restored_groups = _handle_empty_groups({name: mapping[name] for name in names}, retained, keep_all_if_empty)
         for row in pre_scores:
@@ -277,7 +293,8 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         "post_reference": f"group {method} consensus after pre-filtering; not refitted after post-filtering" if post_filter else None,
         "null_sampling": "independent uniform branch-length attachments with equal weights; includes positive root stem",
         "percentile": "fraction of null scores strictly less than observed; filter when percentile > alpha",
-        "random_seed": random_seed, "trials": trials, "random_placements": random_placements,
+        "random_seed": random_seed, "trials": (pre_trials or post_trials) if not (pre_trials and post_trials and pre_trials != post_trials) else None,
+        "pre_trials": pre_trials, "post_trials": post_trials, "random_placements": random_placements,
         "pre_scores": pre_scores, "post_scores": post_scores,
         "pre_filtered_queries": [s["query"] for s in pre_scores if s["filtered"]],
         "post_filtered_queries": [s["query"] for s in post_scores if s["filtered"]],

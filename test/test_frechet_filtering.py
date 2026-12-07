@@ -367,7 +367,7 @@ def test_merge_legacy_cutoff_aliases_and_record_order(tmp_path, monkeypatch):
     monkeypatch.setattr(CTree, "subgenome_consensus", grouped)
     monkeypatch.setattr(CTree, "placement_stat_subgenome", lambda *args: {"a": .4})
     run = CliRunner().invoke(app, ["subgenome-consensus", "-i", str(path), "-w", "-o", str(tmp_path),
-                                   "--method", "legacy", "--filter", "--alpha-pre", ".2", "--alpha-post", ".5"])
+                                   "--method", "legacy", "--post-filter", "--alpha-pre", ".2", "--alpha-post", ".5"])
     assert run.exit_code == 0, run.exception
     assert json.loads((tmp_path / "legacy_postconsensus_filtered_0.5.jplace").read_text())["placements"] == doc["placements"][1:]
 
@@ -415,3 +415,11 @@ def test_restore_only_fully_filtered_genomes(tmp_path, method):
     assert report["restored_groups"] == ["A"]
     assert report["pre_filtered_queries"] == ["B_2"]
     assert [s["query"] for s in report["pre_scores"] if s["failed_cutoff"]] == ["A_1","A_2","B_2"]
+
+
+@pytest.mark.parametrize("trials,expected", [(None, (200, 34)), (77, (77, 77))])
+def test_stage_trial_counts(trials, expected):
+    report = filtered(document([[(1, 1)]]), pre_filter=True, post_filter=True,
+                      pre_alpha=.05, post_alpha=.3, trials=trials)[-1]
+    assert tuple(len(report[f"{stage}_null_distribution"]["scores"])
+                 for stage in ("pre", "post")) == expected

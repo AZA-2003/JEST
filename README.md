@@ -57,7 +57,7 @@ For optional subgenome preprocessing with either indexed method, use
 `--pre-filter` (dispersion around each query's own Fréchet consensus).
 `--post-filter` measures distance from the selected method’s group consensus.
 Reuse its centered null with `--post-null-path <input>_postconsensus_null.json`. Pre-filtering defaults on (disable with `--no-pre-filter`); post-filtering defaults off. `--pre-alpha` and `--post-alpha` control
-their separate null-percentile cutoffs. See the usage guide for scoring and
+their separate null-percentile cutoffs (each defaults to 0.001). Each stage uses 10 divided by its cutoff, rounded up, for its trial count unless you supply `--trials`. See the usage guide for scoring and
 retained-query output semantics.
 
 For exponential proximity modes, use `--method exponential_mode --kernel-alpha A`
@@ -72,8 +72,8 @@ To generate reusable nulls before scoring, supply the reference jplace file
 ```bash
 JEST random-placement-uncertainty -t reference.jplace -o pre.json
 JEST random-placement-dispersion -t reference.jplace -o post.json
-JEST uncertainty-score -i sample.jplace -w -r pre.json
-JEST subgenome-consensus -i sample.jplace -w --pre-filter -r pre.json --post-filter --post-null-path post.json
+JEST uncertainty-score -i sample.jplace -w --pre-null-path pre.json
+JEST subgenome-consensus -i sample.jplace -w --pre-filter --pre-null-path pre.json --post-filter --post-null-path post.json
 ```
 
 Use `random-placement-uncertainty --method legacy` with a Newick tree to
