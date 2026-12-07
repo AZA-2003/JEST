@@ -124,7 +124,7 @@ def test_grouping_and_parallel(tmp_path):
     lambda d: d["placements"][0]["p"][0].__setitem__(1, -1),
     lambda d: d["placements"][0]["p"][0].__setitem__(1, float("nan")),
     lambda d: d["placements"][0]["p"][0].__setitem__(1, 0),
-    lambda d: d["placements"][0]["p"][0].__setitem__(2, -1e-5),
+    lambda d: d["placements"][0]["p"][0].__setitem__(2, 1e6),
     lambda d: d["placements"].append(deepcopy(d["placements"][0])),
     lambda d: d["placements"][0].__setitem__("n", ["q", "q"]),
     lambda d: d.__setitem__("placements", []),
@@ -376,3 +376,19 @@ def test_consensus_label_tsv(tmp_path, write_file, get_error):
     assert index.edge_label(91) == "b"
     with pytest.raises(ValueError, match="Unknown"):
         index.edge_label(999)
+
+
+@pytest.mark.parametrize("method", ["frechet", "exponential_mode"])
+def test_negative_pendant_contributes_zero(method):
+    data = doc("(a:10{1});", [[(1, 1, 1), (1, 1, 7)]])
+    data["placements"][0]["p"][0][3] = -4
+    data["placements"][0]["p"][0][2] = -0.5
+    with pytest.warns(UserWarning, match="distal_length=1, pendant_length=1") as caught:
+        result, diagnostics = indexed_consensus(data, method=method)
+    assert len(caught) == 1
+    assert data["placements"][0]["p"][0][2] == -0.5
+    data["placements"][0]["p"][0][2] = 0
+    assert result["placements"][0]["p"][0][4] == 1
+    assert data["placements"][0]["p"][0][3] == -4
+    data["placements"][0]["p"][0][3] = 0
+    assert indexed_consensus(data, method=method)[1] == diagnostics

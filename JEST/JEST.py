@@ -278,7 +278,8 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                         post_alpha: Annotated[float | None, typer.Option("--post-alpha", "--alpha-post", "-ap", help="Post-filter null percentile cutoff; defaults to alpha.")] = None,
                         random_seed: Annotated[int, typer.Option("--random-seed", help="Frechet filtering null-sampling seed.")] = 48,
                         kernel_alpha: Annotated[float | None, typer.Option("--kernel-alpha", help="Positive decay rate for exponential_mode; defaults to 1 (inverse branch-length units).", show_default=False)] = None,
-                        post_null_path: Annotated[str, typer.Option("--post-null-path", help="Saved centered post-filter null JSON.")] = ""):
+                        post_null_path: Annotated[str, typer.Option("--post-null-path", help="Saved centered post-filter null JSON.")] = "",
+                        keep_all_if_empty: Annotated[bool, typer.Option("--keep-all-if-empty/--no-keep-all-if-empty", help="Restore a genome’s subgenomes if all fail the pre-filter.")] = True):
 
     """
     Summarizes multiple subgenome (contigs, genes, etc..) placements to a single placement on the tree. 
@@ -296,7 +297,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
                    pre_filter=pre_filter, post_filter=post_filter, pre_alpha=pre_alpha,
                    post_alpha=post_alpha, alpha=alpha, trials=trials,
                    random_placements=random_placements, random_seed=random_seed,
-                   random_dist_path=random_dist_path, post_null_path=post_null_path, method=method, kernel_alpha=kernel_alpha)
+                   random_dist_path=random_dist_path, post_null_path=post_null_path, keep_all_if_empty=keep_all_if_empty, method=method, kernel_alpha=kernel_alpha)
     if post_null_path or not pre_filter or post_filter or random_seed != 48:
         raise ValueError("Legacy consensus always pre-filters. Stage-specific controls require frechet or exponential_mode.")
     if return_diagnostics:
@@ -343,18 +344,25 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
     print("Done generating uncertainty scores!")
     ## in-place filtration
     print(f"Filtering subgenomes...")
-    remaining_placements = []
-    filtered_queries = []
-    for idx,(name,score) in enumerate(results.items()):
-        if score > alpha_pre:
-            filtered_queries.append(name)
-        else:
-            remaining_placements.append(next((p for p in jplace_file["placements"] if (lambda x:x["n"][0] == name )(p)), None))
-    #jplace_file["placements"] = remaining_placements
+    from .frechet_filtering import _handle_empty_groups
+    names = [p["n"][0] for p in jplace_file["placements"]]
+    if genome_map and os.path.isfile(genome_map):
+        with open(genome_map) as stream:
+            lookup = dict(line.rstrip("\n").split("\t")[:2] for line in stream)
+        mapping = {name: lookup[name] for name in names}
+    else:
+        pattern = re.compile(genome_map or ".+")
+        mapping = {}
+        for name in names:
+            match = pattern.fullmatch(name)
+            mapping[name] = match[1] if match and pattern.groups else ""
+    retained = {name for name, score in results.items() if score <= alpha_pre}
+    _handle_empty_groups(mapping, retained, keep_all_if_empty)
+    remaining_placements = [p for p in jplace_file["placements"] if p["n"][0] in retained]
 
     print(f"Filtered {len(jplace_file['placements']) - len(remaining_placements)} subgenomes out of {len(jplace_file['placements'])}!") 
     dest_file = str(Path(dest_path).joinpath(f"{jplace_path.split('/')[-1].split('.')[0]}_subgenome_error.txt"))
-    results = CTree.subgenome_consensus(jplace_tree, tree, remaining_placements,num_threads,dest_file, get_error, edge_error, fields, genome_map, multi_copy)
+    results = CTree.subgenome_consensus(jplace_tree, tree, remaining_placements,num_threads,dest_file, get_error, edge_error, fields, genome_map, multi_copy) if remaining_placements else {"jplace": [], "consensus": [[], []]}
      
     jplace_file["placements"] = results["jplace"]
     if write_file:
@@ -369,7 +377,7 @@ def subgenome_consensus(jplace_path: Annotated[str, typer.Option("-i", "--in",he
         subgenome_pvals = CTree.placement_stat_subgenome(jplace_tree, tree, remaining_placements, 
             dict(zip(results["consensus"][0], results["consensus"][1])), 
             num_threads, dest_file, fields, genome_map, 
-            random_placements)
+            random_placements) if remaining_placements else {}
         #print(subgenome_pvals)
         print("Filtering subgenomes based on consensus statistics..")
         remaining_placements_post = []

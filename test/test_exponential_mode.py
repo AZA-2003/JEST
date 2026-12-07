@@ -301,7 +301,7 @@ def test_default_exponential_api_cli_and_all_filtered(tmp_path):
     doc['placements']=doc['placements'][2:]
     path.write_text(json.dumps(doc))
     result=subgenome_consensus(str(path),True,str(tmp_path),kernel_alpha=1,pre_filter=True,
-                              get_error=True,trials=32,return_diagnostics=True)
+                              keep_all_if_empty=False,get_error=True,trials=32,return_diagnostics=True)
     assert result['placements']==[] and result['diagnostics']==[]
     assert result['filtering']['omitted_groups']==['consensus']
     assert len((tmp_path/'default_subgenome_exponential_mode.tsv').read_text().splitlines())==1

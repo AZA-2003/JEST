@@ -2,6 +2,14 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.8
+
+- Indexed commands clamp finite negative distal and pendant lengths to zero and warn once per input with a count for each field.
+
+
+- Grouped consensus restores subgenomes by default when all copies in a genome fail the pre-filter. Use `--no-keep-all-if-empty` to omit the genome.
+- Indexed methods accept finite negative input pendant lengths and clamp them to zero when summarizing consensus pendant length.
+
 ## 0.4.6
 
 - Added marker-balanced multi-copy weighting to exponential and Fréchet consensus. Copies of the same marker in a genome split its vote after pre-filtering.

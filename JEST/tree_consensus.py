@@ -9,6 +9,7 @@ from copy import deepcopy
 import csv
 import json
 import math
+import warnings
 from pathlib import Path
 import re
 
@@ -142,7 +143,7 @@ def _copy_weights(members):
     return [1 / counts[marker] if marker is not None else 1.0 for _, marker in members]
 
 
-def _prepare_consensus_input(document, num_threads):
+def _prepare_consensus_input(document, num_threads, *, warn_clamps=True):
     """Return the shared index, normalized distributions, and per-record names.
 
     Validation and normalization occur before parallel solving. The C++ index
@@ -164,6 +165,7 @@ def _prepare_consensus_input(document, num_threads):
         raise ValueError("jplace tree must be a string")
     index = TreeConsensusIndex(document["tree"])
     distributions, names_by_record, all_names = [], [], set()
+    negative_distal = negative_pendant = 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("Placement records must be objects")
@@ -184,7 +186,8 @@ def _prepare_consensus_input(document, num_threads):
             length = index.edge_length(edge)
             distal = _finite_number(row[columns["distal_length"]], "distal_length")
             tolerance = 32 * math.ulp(1.0) * length
-            if distal < -tolerance or distal > length + tolerance:
+            negative_distal += distal < 0
+            if distal > length + tolerance:
                 raise ValueError(f"distal_length outside edge {edge}")
             distal = max(0.0, min(length, distal))
             weight = _finite_number(row[columns["like_weight_ratio"]], "like_weight_ratio")
@@ -193,8 +196,9 @@ def _prepare_consensus_input(document, num_threads):
             pendant = 0.0
             if "pendant_length" in columns:
                 pendant = _finite_number(row[columns["pendant_length"]], "pendant_length")
-                if pendant < 0:
-                    raise ValueError("pendant_length must be nonnegative")
+                # Pendant lengths summarize the query branch; neither solver uses them.
+                negative_pendant += pendant < 0
+                pendant = max(0.0, pendant)
             if weight:
                 clean.append((edge, distal, weight, pendant))
         if not clean:
@@ -206,6 +210,9 @@ def _prepare_consensus_input(document, num_threads):
         if any(row[2] == 0 for row in normalized):
             raise ValueError("Placement weight dynamic range exceeds double precision")
         distributions.append(normalized)
+    if warn_clamps and (negative_distal or negative_pendant):
+        warnings.warn(f"Clamped negative placement lengths to zero: distal_length={negative_distal}, "
+                      f"pendant_length={negative_pendant} (placement rows).", stacklevel=2)
     return index, distributions, names_by_record
 
 
@@ -308,7 +315,7 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         edge_error, genome_map="", multi_copy=False, filter_queries=False,
         return_diagnostics=False, pre_filter=None, post_filter=False,
         pre_alpha=None, post_alpha=None, alpha=0.05, trials=10000,
-        random_placements=10, random_seed=48, random_dist_path="", post_null_path="", method="exponential_mode", kernel_alpha=None):
+        random_placements=10, random_seed=48, random_dist_path="", post_null_path="", method="exponential_mode", kernel_alpha=None, keep_all_if_empty=True):
 
     kernel_alpha = _validate_method(method, kernel_alpha)
     if multi_copy and not grouped:
@@ -333,7 +340,7 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
     if pre_filter or post_filter:
         from .frechet_filtering import filtered_consensus
         result, diagnostics, remaining, before_consensus, filtering = filtered_consensus(
-            document, genome_map=genome_map, multi_copy=multi_copy, num_threads=num_threads,
+            document, genome_map=genome_map, multi_copy=multi_copy, num_threads=num_threads, keep_all_if_empty=keep_all_if_empty,
             pre_filter=pre_filter, post_filter=post_filter,
             pre_alpha=alpha if pre_alpha is None else pre_alpha,
             post_alpha=alpha if post_alpha is None else post_alpha,
@@ -345,7 +352,7 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
     if edge_error and diagnostics:
         # Report distances in unit-edge geometry at the existing consensus.
         units = TreeConsensusIndex(TreeConsensusIndex.normalized_tree(document["tree"], True))
-        original, distributions, names = _prepare_consensus_input({**document, "placements": before_consensus}, num_threads)
+        original, distributions, names = _prepare_consensus_input({**document, "placements": before_consensus}, num_threads, warn_clamps=False)
         if grouped:
             markers = {}
             mapping = _resolve_query_groups([n for row in names for n in row], genome_map, markers if multi_copy else None)

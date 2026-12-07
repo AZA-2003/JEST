@@ -98,3 +98,8 @@ full-match regex whose first two capture groups identify genome and marker.
 
 If all three copies pass the pre-filter, their consensus weights are 1/4,
 1/4, and 1/2. Both indexed methods use every retained copy’s placement distribution.
+
+If all subgenomes of a genome fail the pre-filter, JEST warns and uses all of
+them to fit that genome’s consensus. Other genomes keep their usual filtering.
+Pass `--no-keep-all-if-empty` to omit such genomes instead. Optional
+post-filtering still runs on the queries used for consensus.

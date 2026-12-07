@@ -11,7 +11,7 @@ class BinaryDistribution(Distribution):
 setup(
     name='JEST-Phylo',
     distclass=BinaryDistribution,
-    version='0.4.6',
+    version='0.4.8',
     description="jplace evaluation and scoring tool",
     author='Ali Alabiad',
     author_email="ali.z03@yahoo.com",

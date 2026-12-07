@@ -203,9 +203,12 @@ per-query scores, filtered name lists, and omitted groups) and
 Without rich diagnostics, the usual `(consensus_placements, remaining_placements)`
 pair is preserved. Filtering metadata is also saved in the output jplace.
 Each name in `n` or `nm` is handled independently; multiplicities are preserved
-when only part of a record remains. Groups emptied by pre-filtering are omitted
-and listed explicitly; if all groups are removed, outputs contain empty lists
-and TSV headers rather than a fabricated attachment.
+when only part of a record remains. When every subgenome in a genome fails the pre-filter, JEST warns and restores
+that genome’s inputs by default. The pre-filter report distinguishes
+`failed_cutoff` from actual removal (`filtered`) and lists `restored_groups`.
+With `--no-keep-all-if-empty` (Python: `keep_all_if_empty=False`), those
+genomes are omitted and recorded in `omitted_groups`. Other genomes continue
+normally, including when post-filtering is enabled.
 
 All phases reuse one immutable tree index. Null generation uses O(trials ×
 random_placements) buffers. Pre-filtering adds per-query Fréchet solves plus
@@ -217,10 +220,11 @@ evaluates 128 pilot distances per retained genome plus the observed distances.
 The parser retains original unsigned 64-bit edge IDs and reads lengths directly
 as doubles. `fields` must uniquely name `edge_num`, `like_weight_ratio`, and
 `distal_length`; their order is arbitrary. Distal length is measured from the
-child endpoint. Nonfinite or negative weights, empty distributions, unknown
-edges, malformed rows, and meaningful out-of-range coordinates are errors.
-Only out-of-range endpoint roundoff up to `32 * double epsilon * edge_length`
-is clamped; small positive edges and interior coordinates are not rounded away.
+child endpoint. Finite negative distal and pendant lengths are clamped to zero.
+A warning reports the number of affected rows for each field. Distal lengths
+above the edge length are errors beyond a roundoff tolerance of
+`32 * double epsilon * edge_length`. Nonfinite lengths, invalid weights,
+empty distributions, unknown edges, and malformed rows are errors.
 
 Zero-length connected components are contracted. Vertices use the smallest
 original incident edge ID, including zero-length edges within their component.

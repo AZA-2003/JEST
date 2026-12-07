@@ -144,7 +144,7 @@ def test_zero_tree_and_empty_groups(tmp_path):
     path = tmp_path / "empty.jplace"
     path.write_text(json.dumps(doc))
     result = subgenome_consensus(str(path), True, str(tmp_path), method="frechet",
-                                pre_filter=True, post_filter=True, trials=32, get_error=True,
+                                pre_filter=True, keep_all_if_empty=False, post_filter=True, trials=32, get_error=True,
                                 return_diagnostics=True)
     assert result["placements"] == []
     assert result["remaining_placements"] == []
@@ -205,13 +205,13 @@ def test_index_reused_partial_empty_groups_mapping_and_weight_invariance(tmp_pat
     doc = document([[(0, 1)], [(0, 1), (10, 1)]], ["good", "bad"])
     mapping = tmp_path / "map.tsv"
     mapping.write_text("good\tA\nbad\tB\n")
-    first = filtered(doc, pre_filter=True, post_filter=True, genome_map=str(mapping))
+    first = filtered(doc, pre_filter=True, post_filter=True, keep_all_if_empty=False, genome_map=str(mapping))
     assert len(constructed) == 1
     assert first[-1]["omitted_groups"] == ["B"]
     assert first[0]["placements"][0]["n"] == ["A"]
     assert len(first[0]["placements"]) == 1
     doc["placements"][1]["p"] = [[9, 1e100, 0], [9, .5e100, 10], [9, .5e100, 10]]
-    second = filtered(doc, pre_filter=True, post_filter=True, genome_map=str(mapping))
+    second = filtered(doc, pre_filter=True, post_filter=True, keep_all_if_empty=False, genome_map=str(mapping))
     assert first[-1] == second[-1]
     assert first[0]["placements"] == second[0]["placements"]
     assert len(constructed) == 2
@@ -398,3 +398,20 @@ def test_multicopy_uses_retained_names_and_full_distributions(tmp_path, method):
     assert g["mean_distance"] == pytest.approx(mean)
     assert g["mean_edge_distance"] == pytest.approx(mean/10)
     assert result["placements"][0]["p"][0][4] == pytest.approx(7)
+
+
+@pytest.mark.parametrize("method", ["frechet", "exponential_mode"])
+def test_restore_only_fully_filtered_genomes(tmp_path, method):
+    diffuse = [(0, 1), (10, 1)]
+    doc = document([diffuse, diffuse, [(1, 1)], diffuse], ["A_1","A_2","B_1","B_2"])
+    path = tmp_path / "sample.jplace"
+    path.write_text(json.dumps(doc))
+    with pytest.warns(UserWarning, match="for 'A'; using all"):
+        result = subgenome_consensus(str(path), True, dest_path=str(tmp_path), method=method,
+                                    genome_map=r"(.)_(.)", trials=32, return_diagnostics=True)
+    assert [p["n"] for p in result["placements"]] == [["A"], ["B"]]
+    assert [d["query_count"] for d in result["diagnostics"]] == [2, 1]
+    report = result["filtering"]
+    assert report["restored_groups"] == ["A"]
+    assert report["pre_filtered_queries"] == ["B_2"]
+    assert [s["query"] for s in report["pre_scores"] if s["failed_cutoff"]] == ["A_1","A_2","B_2"]

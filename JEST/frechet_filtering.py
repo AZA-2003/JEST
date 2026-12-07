@@ -8,6 +8,7 @@ in that reference distribution; they are not upper-tail significance p-values.
 from .CTree import TreeConsensusIndex
 from bisect import bisect_left
 from copy import deepcopy
+import warnings
 import csv
 import hashlib
 import json
@@ -195,9 +196,21 @@ def standalone_uncertainty(document, alpha, trials, random_placements, seed, num
     return _query_uncertainty(prepared, {}, alpha, null, buffers, trials, num_threads)
 
 
+def _handle_empty_groups(mapping, retained, keep_all):
+    """Apply the fallback per genome, after scoring every input query."""
+    represented = {mapping[name] for name in retained}
+    empty = dict.fromkeys(group for group in mapping.values() if group not in represented)
+    for group in empty:
+        action = "using all its subgenomes for consensus" if keep_all else "omitting this genome"
+        warnings.warn(f"All subgenomes failed the pre-filter for {group!r}; {action}.", stacklevel=2)
+    if keep_all:
+        retained.update(name for name, group in mapping.items() if group in empty)
+    return list(empty) if keep_all else []
+
+
 def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_filter,
                        pre_alpha, post_alpha, trials, random_placements, random_seed,
-                       random_dist_path="", method="exponential_mode", kernel_alpha=None, post_null_path="", multi_copy=False):
+                       random_dist_path="", method="exponential_mode", kernel_alpha=None, post_null_path="", multi_copy=False, keep_all_if_empty=True):
     kernel_alpha = _validate_method(method, kernel_alpha)
     if post_null_path and not post_filter:
         raise ValueError("post_null_path requires post_filter=True")
@@ -224,9 +237,14 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
             document, index, null_buffers, trials, random_placements, random_seed, num_threads, post_null_path)
     pre_scores, post_scores = [], []
     retained = set(names)
+    restored_groups = []
     if pre_filter:
         pre_scores, pre_null = _query_uncertainty(prepared, mapping, pre_alpha, pre_null, null_buffers if pre_null is None else None, trials, num_threads)
         retained.difference_update(row["query"] for row in pre_scores if row["filtered"])
+        restored_groups = _handle_empty_groups({name: mapping[name] for name in names}, retained, keep_all_if_empty)
+        for row in pre_scores:
+            row["failed_cutoff"] = row["filtered"]
+            row["filtered"] = row["query"] not in retained
     before_consensus = _select_records(document["placements"], retained)
     groups = _group_members(names_by_record, mapping, markers, retained)
     result, diagnostics = _solve_prepared_consensus(document, prepared, grouped=True,
@@ -263,6 +281,7 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         "pre_scores": pre_scores, "post_scores": post_scores,
         "pre_filtered_queries": [s["query"] for s in pre_scores if s["filtered"]],
         "post_filtered_queries": [s["query"] for s in post_scores if s["filtered"]],
+        "restored_groups": restored_groups,
         "omitted_groups": [g for g in original_groups if g not in groups],
     }
     if pre_filter:
@@ -283,7 +302,7 @@ def write_filter_outputs(document, filtering, before_consensus, remaining, *,
         with open(Path(dest_path) / f"{prefix}_{stage}consensus_null.json", "w") as stream:
             json.dump(filtering[f"{stage}_null_distribution"], stream, indent=2, allow_nan=False)
         with open(Path(dest_path) / f"{prefix}_{stage}consensus_filter.tsv", "w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=SCORE_FIELDS, delimiter="\t")
+            writer = csv.DictWriter(stream, fieldnames=SCORE_FIELDS + (["failed_cutoff"] if stage == "pre" else []), delimiter="\t")
             writer.writeheader()
             writer.writerows(filtering[f"{stage}_scores"])
         if write_file:
