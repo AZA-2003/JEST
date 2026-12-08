@@ -77,8 +77,7 @@ equal total weight in its genome. Its copies that pass pre-filtering split
 that weight equally, and each copy distributes its share over its placements.
 Use a TSV with header `query<TAB>genome<TAB>marker`, or a full-match regex
 whose first two captures identify the genome and marker. Distinct query names
-identify copies; jplace abundance is ignored. Numeric feature weights require
-legacy mode. Diagnostics report the copy and marker counts used for fitting.
+identify copies; jplace abundance is ignored. Outside multi-copy mode, an optional numeric third column gives the query weight (for example, contig length). Diagnostics report the copy and marker counts used for fitting.
 `edge_error=True` reports `mean_edge_distance` along the consensus-to-placement
 path, counting full edges as one and partial edges by their traversed fraction.
 A placement on a zero-length edge uses its child endpoint in unit-edge geometry.

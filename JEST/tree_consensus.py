@@ -78,7 +78,7 @@ def _names(record):
     return names
 
 
-def _resolve_query_groups(names, genome_map, markers=None):
+def _resolve_query_groups(names, genome_map, markers, query_weights):
     if not genome_map:
         if markers is not None:
             raise ValueError("multi_copy requires a genome and marker mapping")
@@ -99,8 +99,21 @@ def _resolve_query_groups(names, genome_map, markers=None):
                         raise ValueError(f"Conflicting marker for {name!r}")
                     markers[name] = marker
                     row = [name, group]
-                if len(row) > 2:
-                    raise ValueError("Feature-weighted mapping conflicts with equal-query consensus weighting")
+                if number == 1 and row == ["query", "genome", "weight"]:
+                    continue
+                if len(row) == 3:
+                    try:
+                        weight = float(row[2])
+                    except ValueError as exc:
+                        raise ValueError(f"Expected numeric weight on mapping line {number}") from exc
+                    if not math.isfinite(weight) or weight <= 0:
+                        raise ValueError(f"Mapping weight must be finite and positive on line {number}")
+                    if row[0] in mapping and query_weights.get(row[0], 1.0) != weight:
+                        raise ValueError(f"Conflicting weight for {row[0]!r}")
+                    query_weights[row[0]] = weight
+                    row = row[:2]
+                elif len(row) == 2 and query_weights.get(row[0], 1.0) != 1.0:
+                    raise ValueError(f"Conflicting weight for {row[0]!r}")
                 if len(row) != 2 or not all(row):
                     raise ValueError(f"Mapping line {number} must contain query<TAB>group")
                 if row[0] in mapping and mapping[row[0]] != row[1]:
@@ -127,20 +140,22 @@ def _resolve_query_groups(names, genome_map, markers=None):
     return mapping
 
 
-def _group_members(names_by_record, mapping, markers, retained=None):
+def _group_members(names_by_record, mapping, markers, query_weights, retained=None):
     """Keep name-level marker identity even when several names share a record."""
     groups = {}
     for i, names in enumerate(names_by_record):
         for name in names:
             if retained is None or name in retained:
-                groups.setdefault(mapping[name], []).append((i, markers.get(name)))
+                groups.setdefault(mapping[name], []).append((i, markers.get(name), query_weights.get(name)))
     return groups
 
 
 def _copy_weights(members):
     # Each represented marker contributes one unit before group normalization.
-    counts = Counter(marker for _, marker in members)
-    return [1 / counts[marker] if marker is not None else 1.0 for _, marker in members]
+    counts = Counter(marker for _, marker, _ in members)
+    scale = max(weight or 1.0 for _, _, weight in members)
+    return [1 / counts[marker] if marker is not None else (weight or 1.0) / scale
+            for _, marker, weight in members]
 
 
 def _prepare_consensus_input(document, num_threads, *, warn_clamps=True):
@@ -234,18 +249,18 @@ def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num
     if groups is None:
         flat_names = [name for names in names_by_record for name in names]
         if grouped:
-            markers = {}
-            mapping = _resolve_query_groups(flat_names, genome_map, markers if multi_copy else None)
-            groups = _group_members(names_by_record, mapping, markers)
+            markers, query_weights = {}, {}
+            mapping = _resolve_query_groups(flat_names, genome_map, markers if multi_copy else None, query_weights)
+            groups = _group_members(names_by_record, mapping, markers, query_weights)
         else:
-            groups = {i: [(i, None)] for i in range(len(records))}
+            groups = {i: [(i, None, None)] for i in range(len(records))}
     edges, distals, weights, offsets, query_counts, pendants = [], [], [], [0], [], []
     for members in groups.values():
         query_counts.append(len(members) if grouped else len(names_by_record[members[0][0]]))
         pendant_terms = []
         shares = _copy_weights(members)
         total_share = math.fsum(shares)
-        for (i, _), share in zip(members, shares):
+        for (i, _, _), share in zip(members, shares):
             for edge, distal, weight, pendant in distributions[i]:
                 edges.append(edge)
                 distals.append(distal)
@@ -278,7 +293,7 @@ def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num
             "mean_distance": result.mean_distance if math.isfinite(result.mean_distance) else None,
         })
         if multi_copy:
-            diagnostics[-1].update(copy_count=len(members), marker_count=len({marker for _, marker in members}))
+            diagnostics[-1].update(copy_count=len(members), marker_count=len({marker for _, marker, _ in members}))
         if method == "exponential_mode":
             diagnostics[-1].update(kernel_alpha=kernel_alpha, kernel_score=result.kernel_score,
                                    kernel_tie_count=result.kernel_tie_count,
@@ -298,6 +313,10 @@ def _solve_prepared_consensus(document, prepared, *, grouped, genome_map="", num
         "likelihood": "zero placeholder; not a sequence likelihood estimate",
         "diagnostics": diagnostics,
     }
+    if any(weight is not None for members in groups.values() for _, _, weight in members):
+        metadata[method]["weighting"] = "genome-map query weights; within-query normalized placement weights"
+        if "pendant_length" in columns:
+            metadata[method]["pendant_length"] = "query-weighted mixture mean"
     if multi_copy:
         metadata[method]["weighting"] = "equal markers; equal retained copies within each marker; normalized placement weights within each copy"
         if "pendant_length" in columns:
@@ -355,18 +374,18 @@ def run(path, *, grouped, write_file, dest_path, num_threads, get_error,
         units = TreeConsensusIndex(TreeConsensusIndex.normalized_tree(document["tree"], True))
         original, distributions, names = _prepare_consensus_input({**document, "placements": before_consensus}, num_threads, warn_clamps=False)
         if grouped:
-            markers = {}
-            mapping = _resolve_query_groups([n for row in names for n in row], genome_map, markers if multi_copy else None)
-            members = _group_members(names, mapping, markers)
+            markers, query_weights = {}, {}
+            mapping = _resolve_query_groups([n for row in names for n in row], genome_map, markers if multi_copy else None, query_weights)
+            members = _group_members(names, mapping, markers, query_weights)
         else:
-            members = {tuple(row): [(i, None)] for i, row in enumerate(names)}
+            members = {tuple(row): [(i, None, None)] for i, row in enumerate(names)}
         def fraction(edge, distal):
             length = original.edge_length(edge)
             return distal / length if length else 0.0
         for d in diagnostics:
             group = d["group"] if grouped else tuple(d["group"])
             points = [(e, x, w * share, pendant)
-                      for (i, _), share in zip(members[group], _copy_weights(members[group]))
+                      for (i, _, _), share in zip(members[group], _copy_weights(members[group]))
                       for e, x, w, pendant in distributions[i]]
             edges, distances, weights, _ = zip(*points)
             ref = d["edge_num"]

@@ -237,8 +237,8 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     prepared = _prepare_consensus_input(document, num_threads)
     index, distributions, names_by_record = prepared
     names = [name for row in names_by_record for name in row]
-    markers = {}
-    mapping = _resolve_query_groups(names, genome_map, markers if multi_copy else None)
+    markers, query_weights = {}, {}
+    mapping = _resolve_query_groups(names, genome_map, markers if multi_copy else None, query_weights)
     original_groups = list(dict.fromkeys(mapping[name] for name in names))
     pre_null_metadata = _pre_null_metadata(document, pre_trials, random_placements, random_seed) if pre_filter else None
     pre_null = _load_null(random_dist_path, pre_null_metadata) if random_dist_path else None
@@ -262,7 +262,7 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
             row["failed_cutoff"] = row["filtered"]
             row["filtered"] = row["query"] not in retained
     before_consensus = _select_records(document["placements"], retained)
-    groups = _group_members(names_by_record, mapping, markers, retained)
+    groups = _group_members(names_by_record, mapping, markers, query_weights, retained)
     result, diagnostics = _solve_prepared_consensus(document, prepared, grouped=True,
                                               num_threads=num_threads, groups=groups, multi_copy=multi_copy,
                                               method=method, kernel_alpha=kernel_alpha)

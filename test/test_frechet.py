@@ -106,7 +106,7 @@ def test_grouping_and_parallel(tmp_path):
     mapping.write_text("A_one\tA\nB_one\tB\nA_two\tA\nB_two\tB\n")
     assert consensus(document, grouped=True, genome_map=str(mapping)) == a
     mapping.write_text("A_one\tA\t0.5\n")
-    with pytest.raises(ValueError, match="Feature-weighted"):
+    with pytest.raises(ValueError, match="Missing query mapping"):
         consensus(document, grouped=True, genome_map=str(mapping))
     for content in ["A_one\tA\n", "A_one\tA\nA_one\tB\n", "broken\n"]:
         mapping.write_text(content)

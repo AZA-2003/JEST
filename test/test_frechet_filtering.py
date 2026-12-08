@@ -423,3 +423,19 @@ def test_stage_trial_counts(trials, expected):
                       pre_alpha=.05, post_alpha=.3, trials=trials)[-1]
     assert tuple(len(report[f"{stage}_null_distribution"]["scores"])
                  for stage in ("pre", "post")) == expected
+
+
+@pytest.mark.parametrize("method,x", [("frechet", 8), ("exponential_mode", 10)])
+def test_contig_length_weights_after_prefilter(tmp_path, method, x):
+    doc = document([[(0, 1)], [(10, .5), (10, .5)], [(0, 1), (10, 1)]])
+    path = tmp_path / "input.jplace"
+    path.write_text(json.dumps(doc))
+    mapping = tmp_path / "map.tsv"
+    mapping.write_text("q0\tG\t1000\nq1\tG\t4000\nq2\tG\t9000\n")
+    result = subgenome_consensus(str(path), False, method=method, genome_map=str(mapping),
+                                dest_path=str(tmp_path), edge_error=True, trials=128,
+                                return_diagnostics=True)
+    assert result["filtering"]["pre_filtered_queries"] == ["q2"]
+    d = result["diagnostics"][0]
+    assert d["distal_length"] == pytest.approx(x)
+    assert d["mean_edge_distance"] == pytest.approx((.2*x+.8*(10-x))/10)
