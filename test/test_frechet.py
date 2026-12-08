@@ -392,3 +392,14 @@ def test_negative_pendant_contributes_zero(method):
     assert data["placements"][0]["p"][0][3] == -4
     data["placements"][0]["p"][0][3] = 0
     assert indexed_consensus(data, method=method)[1] == diagnostics
+
+
+@pytest.mark.parametrize("method", ["frechet", "exponential_mode"])
+@pytest.mark.parametrize("left", [0., .00080005, math.nextafter(.0016001, 0.)])
+def test_nearby_distals_on_deep_edge(method, left):
+    right = math.nextafter(left, math.inf)
+    data = doc("((a:0.0016001{7}):1000{8});", [[(7, 1, left)], [(7, 1, right)]])
+    result, _ = indexed_consensus(data, grouped=True, method=method)
+    edge, _, _, distal, _ = result["placements"][0]["p"][0]
+    assert edge == 7
+    assert left <= distal <= right

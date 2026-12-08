@@ -251,8 +251,10 @@ Accumulated depths and moments use `long double` (whose precision is platform
 dependent). Selection uses first-moment directional derivatives and nonnegative
 complementary sums, avoiding cancellation in minimized second-moment values.
 The final objective is independently recomputed at the serialized coordinate.
-Inputs whose positive lengths or interior coordinates collapse at the available
-root-depth precision, or whose objective exceeds double range, fail explicitly.
+Interior placement segments use differences of distal coordinates on their own
+edge, preserving separations smaller than the precision of absolute root depths.
+Positive tree branches that collapse at root-depth precision and objectives
+that exceed double range still fail explicitly.
 This is floating-point computation, not arbitrary-precision arithmetic.
 
 ## Build and test

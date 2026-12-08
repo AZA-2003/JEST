@@ -100,6 +100,7 @@ struct VirtualLocation { int anchor; Real root_distance; Real anchor_distal = 0;
 struct VirtualNode {
     VirtualLocation loc; Real subtree_mass = 0, own_mass = 0, down_first_moment = 0, up_mass = 0, up_first_moment = 0, outside_first_moment = 0;
     std::vector<int> children;
+    Real incoming_length = 0;
     int original_edge_index = -1;
     Real original_distal = 0;
 };
@@ -301,18 +302,22 @@ struct TreeConsensusIndex::Impl {
             if(!stack.empty()) {
                 int parent=stack.back(); auto it=interiors.find(v);
                 if(it!=interiors.end()) {
-                    // Merge only identical original distal coordinates. Distinct
-                    // inputs that collapse at root-distance precision are errors.
+                    // Both endpoints of every occupied edge are in the virtual tree.
+                    Real previous_distal=edges[nodes[v].incoming].length;
                     const auto& ps=it->second;
                     for(auto p=ps.rbegin();p!=ps.rend();++p) {
                         Real root_distance=nodes[v].root_distance-p->first;
-                        if (!(root_distance>vt[parent].loc.root_distance && root_distance<nodes[v].root_distance))
-                            throw std::invalid_argument("Placement coordinate dynamic range exceeds index precision");
                         int next=static_cast<int>(vt.size()); vt.push_back({{v,root_distance,p->first}});
+                        vt[next].incoming_length=previous_distal-p->first;
+                        previous_distal=p->first;
                         vt[next].subtree_mass=p->second.get();
                         vt[next].original_edge_index=nodes[v].incoming; vt[next].original_distal=p->first;
                         vt[parent].children.push_back(next); parent=next;
                     }
+                    vt[idx].incoming_length=previous_distal;
+                } else {
+                    int above=vt[parent].loc.anchor;
+                    vt[idx].incoming_length=nodes[v].parent==above ? edges[nodes[v].incoming].length : distance(above,v);
                 }
                 vt[parent].children.push_back(idx);
             }
@@ -344,7 +349,7 @@ struct TreeConsensusIndex::Impl {
         for(auto it=order.rbegin();it!=order.rend();++it) {
             int u=*it;
             for(int v:vt[u].children) {
-                Real length=vt[v].loc.root_distance-vt[u].loc.root_distance;
+                Real length=vt[v].incoming_length;
                 vt[u].subtree_mass+=vt[v].subtree_mass; vt[u].down_first_moment+=vt[v].down_first_moment+length*vt[v].subtree_mass;
             }
         }
@@ -355,12 +360,12 @@ struct TreeConsensusIndex::Impl {
             auto& cs=vt[u].children; size_t n=cs.size();
             std::vector<Real> sm(n+1),sh(n+1);
             for(size_t i=n;i>0;--i) {
-                int v=cs[i-1]; Real len=vt[v].loc.root_distance-vt[u].loc.root_distance;
+                int v=cs[i-1]; Real len=vt[v].incoming_length;
                 sm[i-1]=sm[i]+vt[v].subtree_mass; sh[i-1]=sh[i]+vt[v].down_first_moment+len*vt[v].subtree_mass;
             }
             Real pm=vt[u].up_mass+vt[u].own_mass, ph=vt[u].up_first_moment;
             for(size_t i=0;i<n;++i) {
-                int v=cs[i]; Real len=vt[v].loc.root_distance-vt[u].loc.root_distance;
+                int v=cs[i]; Real len=vt[v].incoming_length;
                 Real C=pm+sm[i+1], E=ph+sh[i+1];
                 vt[v].up_mass=C; vt[v].up_first_moment=E+len*C; vt[v].outside_first_moment=E;
                 pm+=vt[v].subtree_mass; ph+=vt[v].down_first_moment+len*vt[v].subtree_mass;
@@ -369,19 +374,26 @@ struct TreeConsensusIndex::Impl {
         // Strict convexity permits descent through the only negative direction.
         // If t spans the whole edge, the parent direction at the next vertex
         // cannot improve the objective; otherwise t is its unique interior zero.
-        VirtualLocation winner=vt[0].loc; int u=0;
+        auto coordinate=[&](int i){return std::make_pair(vt[i].original_edge_index,vt[i].original_distal);};
+        auto out=coordinate(0); int u=0;
         while(true) {
             bool moved=false;
             for(int v:vt[u].children) {
-                Real len=vt[v].loc.root_distance-vt[u].loc.root_distance;
+                Real len=vt[v].incoming_length;
                 Real B=vt[v].down_first_moment+len*vt[v].subtree_mass;
                 Real t=(B-vt[v].outside_first_moment)/W;
                 if(t>0) {
                     if(t<len) {
-                        winner={vt[v].loc.anchor,vt[u].loc.root_distance+t};
+                        int child=vt[v].loc.anchor, above=vt[u].loc.anchor;
+                        if(child==above || nodes[child].parent==above) {
+                            Real start=child==above ? vt[u].loc.anchor_distal : edges[nodes[child].incoming].length;
+                            out={nodes[child].incoming, t<len/2 ? start-t : vt[v].loc.anchor_distal+(len-t)};
+                        } else {
+                            out=locate({child,vt[u].loc.root_distance+t});
+                        }
                         moved=false;
                     } else {
-                        u=v; winner=vt[v].loc; moved=true;
+                        u=v; out=coordinate(v); moved=true;
                     }
                     break;
                 }
@@ -389,7 +401,6 @@ struct TreeConsensusIndex::Impl {
             if(!moved)break;
         }
         auto optimized = profile ? Clock::now() : Clock::time_point{};
-        auto out=locate(winner);
         // Verify the serialized double coordinate, including endpoint rounding.
         out.second=static_cast<double>(out.second);
         const auto& edge=edges[out.first];
@@ -441,12 +452,7 @@ struct TreeConsensusIndex::Impl {
         for(auto it=order.rbegin();it!=order.rend();++it) {
             int u=*it; CompensatedSum sum; sum.add(vt[u].own_mass);
             for(int v:vt[u].children) {
-                CompensatedSum length_sum;
-                length_sum.add(distance(vt[u].loc.anchor,vt[v].loc.anchor));
-                length_sum.add(vt[u].loc.anchor_distal);length_sum.add(-vt[v].loc.anchor_distal);
-                Real length=length_sum.get();
-                if(length<0)throw std::runtime_error("Negative virtual segment length");
-                attenuation[v]=std::exp(-kernel_alpha*length);
+                attenuation[v]=std::exp(-kernel_alpha*vt[v].incoming_length);
                 sum.add(attenuation[v]*down_kernel_sum[v]);
             }
             down_kernel_sum[u]=sum.get();
