@@ -2,6 +2,10 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.11
+
+- Fréchet and exponential grouped consensus now accept a positive numeric third genome-map column to weight retained queries by contig length or another query weight.
+
 ## 0.4.10
 
 - Grouped consensus now uses `--pre-alpha` and `--post-alpha`, each defaulting to 0.001. Use `--post-filter` in place of the former `--filter` flag. The Filtering help panel follows the order of the stages.

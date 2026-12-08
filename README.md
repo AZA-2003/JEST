@@ -103,3 +103,12 @@ If all subgenomes of a genome fail the pre-filter, JEST warns and uses all of
 them to fit that genome’s consensus. Other genomes keep their usual filtering.
 Pass `--no-keep-all-if-empty` to omit such genomes instead. Optional
 post-filtering still runs on the queries used for consensus.
+
+To weight grouped consensus by contig length, pass a tab-separated genome map
+with rows `query<TAB>genome<TAB>length` to `--genome-map`. The existing
+headerless format works; an optional header is `query<TAB>genome<TAB>weight`.
+Each retained query contributes in proportion to its finite positive weight.
+Two-column rows have weight 1. For example, contigs of lengths 1,000 and 4,000
+in one genome contribute 20% and 80%, respectively. This format applies to
+both exponential and Fréchet consensus. In multi-copy mode the third column
+continues to identify the marker.
