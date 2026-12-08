@@ -2,6 +2,10 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.12
+
+- Fixed a precision error in Fréchet and exponential consensus when placements on the same edge have nearly identical distal coordinates.
+
 ## 0.4.11
 
 - Fréchet and exponential grouped consensus now accept a positive numeric third genome-map column to weight retained queries by contig length or another query weight.
