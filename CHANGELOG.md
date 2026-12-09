@@ -2,6 +2,10 @@
 
 Changes on the consensus development branch since the 0.3.2 main branch.
 
+## 0.4.13
+
+- The pre-filter TSV now reports `mean_distance_to_genome_consensus` for every input contig, including those excluded from fitting. The field is blank when the genome has no consensus.
+
 ## 0.4.12
 
 - Fixed a precision error in Fréchet and exponential consensus when placements on the same edge have nearly identical distal coordinates.
