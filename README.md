@@ -112,3 +112,8 @@ Two-column rows have weight 1. For example, contigs of lengths 1,000 and 4,000
 in one genome contribute 20% and 80%, respectively. This format applies to
 both exponential and Fréchet consensus. In multi-copy mode the third column
 continues to identify the marker.
+
+The pre-filter TSV reports `mean_distance_to_genome_consensus` for every
+input contig, including contigs excluded from fitting. It averages distances
+from the contig’s placements to the fitted genome consensus using normalized
+placement weights. The field is blank if the genome was omitted.

@@ -266,16 +266,21 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
     result, diagnostics = _solve_prepared_consensus(document, prepared, grouped=True,
                                               num_threads=num_threads, groups=groups, multi_copy=multi_copy,
                                               method=method, kernel_alpha=kernel_alpha)
-    if post_filter and groups:
+    distances = dict.fromkeys(names)  # None when the entire genome was omitted.
+    if groups:
         references = {d["group"]: d for d in diagnostics}
-        entries = [(name, i) for i, row in enumerate(names_by_record) for name in row if name in retained]
+        entries = [(name, i) for i, row in enumerate(names_by_record) for name in row if mapping[name] in groups]
         buffers = _buffers(distributions[i] for _, i in entries)
         ref_edges = [references[mapping[name]]["edge_num"] for name, _ in entries]
         ref_distal = [references[mapping[name]]["distal_length"] for name, _ in entries]
         raw_scores = index.mean_distance_batch(*buffers, ref_edges, ref_distal, num_threads)
+        distances.update((name, raw) for (name, _), raw in zip(entries, raw_scores))
+    if post_filter and groups:
         group_corrections = {group: correction(ref["edge_num"], ref["distal_length"])
                              for group, ref in references.items()}
-        for (name, _), raw in zip(entries, raw_scores):
+        for name, raw in distances.items():
+            if name not in retained:
+                continue
             group = mapping[name]
             score = _score(name, group, raw, post_null, post_alpha, references[group], group_corrections[group])
             post_scores.append(score)
@@ -295,6 +300,7 @@ def filtered_consensus(document, *, genome_map, num_threads, pre_filter, post_fi
         "percentile": "fraction of null scores strictly less than observed; filter when percentile > alpha",
         "random_seed": random_seed, "trials": (pre_trials or post_trials) if not (pre_trials and post_trials and pre_trials != post_trials) else None,
         "pre_trials": pre_trials, "post_trials": post_trials, "random_placements": random_placements,
+        "mean_distance_to_genome_consensus": distances,
         "pre_scores": pre_scores, "post_scores": post_scores,
         "pre_filtered_queries": [s["query"] for s in pre_scores if s["filtered"]],
         "post_filtered_queries": [s["query"] for s in post_scores if s["filtered"]],
@@ -319,9 +325,12 @@ def write_filter_outputs(document, filtering, before_consensus, remaining, *,
         with open(Path(dest_path) / f"{prefix}_{stage}consensus_null.json", "w") as stream:
             json.dump(filtering[f"{stage}_null_distribution"], stream, indent=2, allow_nan=False)
         with open(Path(dest_path) / f"{prefix}_{stage}consensus_filter.tsv", "w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=SCORE_FIELDS + (["failed_cutoff"] if stage == "pre" else []), delimiter="\t")
+            writer = csv.DictWriter(stream, fieldnames=SCORE_FIELDS + (["failed_cutoff", "mean_distance_to_genome_consensus"] if stage == "pre" else []), delimiter="\t")
             writer.writeheader()
-            writer.writerows(filtering[f"{stage}_scores"])
+            for row in filtering[f"{stage}_scores"]:
+                if stage == "pre":
+                    row = {**row, "mean_distance_to_genome_consensus": filtering["mean_distance_to_genome_consensus"][row["query"]]}
+                writer.writerow(row)
         if write_file:
             filtered = deepcopy(document)
             filtered["placements"] = records

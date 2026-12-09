@@ -439,3 +439,17 @@ def test_contig_length_weights_after_prefilter(tmp_path, method, x):
     d = result["diagnostics"][0]
     assert d["distal_length"] == pytest.approx(x)
     assert d["mean_edge_distance"] == pytest.approx((.2*x+.8*(10-x))/10)
+
+
+@pytest.mark.parametrize("method", ["exponential_mode", "frechet"])
+def test_pre_tsv_distance_includes_excluded_contigs(tmp_path, method):
+    diffuse = [(0, .25), (10, .75)]
+    path = tmp_path / "sample.jplace"
+    path.write_text(json.dumps(document([[(0, 1)], diffuse, diffuse], ["A_good","A_bad","B_bad"])))
+    with pytest.warns(UserWarning, match="omitting"):
+        subgenome_consensus(str(path), True, dest_path=str(tmp_path), method=method,
+                           genome_map=r"(.)_(.*)", post_filter=True, trials=128, keep_all_if_empty=False)
+    with (tmp_path / "sample_preconsensus_filter.tsv").open() as stream:
+        rows = list(csv.DictReader(stream, delimiter="\t"))
+    assert [r["filtered"] for r in rows] == ["False", "True", "True"]
+    assert [r["mean_distance_to_genome_consensus"] for r in rows] == ["0.0", "7.5", ""]
