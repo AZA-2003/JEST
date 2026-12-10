@@ -1,7 +1,7 @@
 import os
 import errno
 import sys
-import treeswift as ts
+#import treeswift as ts
 import gzip
 import json
 import re
